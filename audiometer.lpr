@@ -24,7 +24,11 @@ program AudioMeter;
 uses
   CMem,
   {$IFDEF UNIX} cthreads, {$ENDIF}
-  {$IFDEF HASAMIGA} athreads, {$ENDIF} Interfaces, Forms, MainFrm, ReportFrm;
+  {$IFDEF HASAMIGA} athreads, {$ENDIF}
+  Interfaces,
+  Forms,
+  MainFrm,
+  ReportFrm;
 
 {$R *.res}
 
