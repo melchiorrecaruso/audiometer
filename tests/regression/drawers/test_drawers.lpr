@@ -1,7 +1,7 @@
 program Test_drawers;
 {$mode objfpc}{$H+}{$modeswitch nestedprocvars}
 uses HeapTrc, {$ifdef unix}cthreads,{$endif} Interfaces, Forms, Classes, SysUtils, Math,
- BGRABitmap, BGRABitmapTypes, BaseGraphics, Drawers, AudioTrack, WavReader;
+ BGRABitmap, BGRABitmapTypes, BaseGraphics, Drawers, AudioTrack, WavReader, UITheme;
 type TDrawerClass = class of TCustomDrawer;
 const Workers: array[0..4] of TDrawerClass =
  (TSpectrogramDrawer, TSpectrumDrawer, TWaveDrawer, TLoudnessDrawer, TBlockDrawer);
@@ -10,6 +10,11 @@ procedure Require(B: boolean; const Msg: string);
 begin
  Inc(Checks);
  if not B then raise Exception.Create(Msg);
+end;
+function SameRGB(const A, B: TBGRAPixel): boolean;
+begin
+ Result := (Abs(A.red - B.red) <= 5) and
+   (Abs(A.green - B.green) <= 5) and (Abs(A.blue - B.blue) <= 5);
 end;
 procedure Run(Count,W,H,Kind:integer; Silence,Fault:boolean);
 var T:TTrack; F:TWaveFormat; B:TBGRABitmap; D:TCustomDrawer;
@@ -51,7 +56,7 @@ begin
     HasRed:=False;
     for y:=0 to H-1 do begin
      P:=B.GetPixel(x,y);
-     if (P.red>150) and (P.green<100) and (P.blue<100) then HasRed:=True;
+     if SameRGB(P,Theme.ChannelLeft) then HasRed:=True;
     end;
     if HasRed then Inc(RedColumns);
    end;
@@ -166,13 +171,13 @@ begin
   for i:=0 to Count-1 do T.Channels[0][i]:=1.5*Sin(2*Pi*200*i/48000);
   D:=TWaveDrawer.Create(T,B);
   try D.Start; D.WaitFor; D.RaiseIfFailed; finally D.Free; end;
-  // The X axis is the lowest row with a long yellow run.
+  // The X axis is the lowest row with a long theme-border run.
   AxisRow:=-1;
   for y:=0 to B.Height-1 do begin
    Run:=0;
    for x:=0 to B.Width-1 do begin
     P:=B.GetPixel(x,y);
-    if (P.red>200) and (P.green>200) and (P.blue<100) then Inc(Run);
+    if SameRGB(P,Theme.Border) then Inc(Run);
    end;
    if Run>400 then AxisRow:=y;
   end;
@@ -180,12 +185,63 @@ begin
   Below:=0;
   for y:=AxisRow+1 to B.Height-1 do for x:=0 to B.Width-1 do begin
    P:=B.GetPixel(x,y);
-   if (P.red>150) and (P.green<100) and (P.blue<100) then Inc(Below);
+   if SameRGB(P,Theme.ChannelLeft) then Inc(Below);
   end;
   Require(Below=0,'waveform stays above the X axis');
  finally B.Free; T.Free; end;
 end;
-var K:integer;
+procedure CheckDashboardLayout;
+var
+ Modes:TScreenDrawerModes;
+ Wave,DR,Loud,Spectrum,Spectrogram,Single:TRect;
+begin
+ Modes:=[smWaveForm,smDynamicRange,smLoudness,smFreqSpectrum,smSpectrogram];
+ Wave:=DashboardChartBounds(Modes,1000,600,smWaveForm);
+ DR:=DashboardChartBounds(Modes,1000,600,smDynamicRange);
+ Loud:=DashboardChartBounds(Modes,1000,600,smLoudness);
+ Spectrum:=DashboardChartBounds(Modes,1000,600,smFreqSpectrum);
+ Spectrogram:=DashboardChartBounds(Modes,1000,600,smSpectrogram);
+ Require((Wave.Left=0) and (Wave.Right=1000),'waveform spans the dashboard');
+ Require((DR.Top>Wave.Bottom) and (DR.Left=0),'dynamic range below waveform');
+ Require((Loud.Top=DR.Top) and (Loud.Left>DR.Right),'loudness in upper right');
+ Require((Spectrum.Top>DR.Bottom) and (Spectrum.Left=0),'spectrum in lower left');
+ Require((Spectrogram.Top=Spectrum.Top) and (Spectrogram.Left>Spectrum.Right),
+   'spectrogram in lower right');
+ Single:=DashboardChartBounds([smLoudness],1000,600,smLoudness);
+ Require((Single.Width=1000) and (Single.Height=600),'individual tabs use the viewport');
+ Single:=DashboardChartBounds([],1000,600,smLoudness);
+ Require((Single.Width=0) and (Single.Height=0),'hidden charts have no cell');
+end;
+
+procedure CheckComposite;
+var
+ T:TTrack; F:TWaveFormat; B:TBGRABitmap; D:TScreenDrawer; I:Integer;
+begin
+ T:=TTrack.Create('dashboard'); B:=TBGRABitmap.Create(1000,600);
+ try
+  F:=Default(TWaveFormat); F.SampleRate:=48000; F.BitsPerSample:=16;
+  F.Channels:=2; F.BlockAlign:=4; F.DataSize:=24000*4;
+  T.SetFormat(F,24000);
+  for I:=0 to 23999 do begin
+   T.Channels[0][I]:=0.5*Sin(2*Pi*1000*I/48000);
+   T.Channels[1][I]:=0.3*Sin(2*Pi*500*I/48000);
+  end;
+  T.Spectrums.Init; T.Spectrums.Process(T.Channels,24000);
+  T.Loudness.Init; T.Loudness.Process(T.Channels,24000,48000);
+  T.DRMeter.Init; T.DRMeter.Process(T.Channels,24000,48000);
+  D:=TScreenDrawer.Create(T,B);
+  D.FreeOnTerminate:=False;
+  try
+   D.Mode:=[smWaveForm,smDynamicRange,smLoudness,smFreqSpectrum,smSpectrogram];
+   D.Start; D.WaitFor;
+   Require(D.Successful,'dashboard composition: '+D.ErrorMessage);
+   Require(SameRGB(B.GetPixel(0,0),Theme.Background),'rounded waveform card');
+   Require(SameRGB(B.GetPixel(500,233),Theme.Background),'dashboard gutter');
+  finally D.Free; end;
+ finally B.Free; T.Free; end;
+end;
+
+var K:integer; ThemeIndex:TThemeKind;
 begin
  // A leak sets exit code 203 at the end of the program.
  HaltOnNotReleased:=True;
@@ -199,7 +255,11 @@ begin
  CheckAxesOverData;
  CheckAxisRange;
  CheckDataClipped;
+ CheckDashboardLayout;
+ for ThemeIndex:=Low(TThemeKind) to High(TThemeKind) do begin
+ SelectTheme(ThemeIndex);
  CheckWaveClipped;
+ CheckComposite;
  for K:=0 to High(Workers) do begin
   Run(96000,800,300,K,False,False);
   Run(24000,800,300,K,False,False);
@@ -213,5 +273,6 @@ begin
   // Force an exception after allocating chart resources; heaptrc verifies cleanup.
   Run(96000,800,300,K,False,True);
  end;
- Writeln(Checks,' checks passed');
+ end;
+ Writeln(Checks,' checks passed across all three themes');
 end.

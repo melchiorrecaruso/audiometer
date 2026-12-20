@@ -137,11 +137,13 @@ type
     FLegendEnabled: boolean;
 
     FTitle: string;
+    FTitleAlignment: TAlignment;
     FTitleFontColor: TBGRAPixel;
     FTitleFontHeight: single;
     FTitleFontStyle: TFontStyles;
 
     FXAxisLabel: string;
+    FXAxisTimeFormat: Boolean;
     FXAxisLabelColor: TBGRAPixel;
     FXAxisFontColor: TBGRAPixel;
     FXAxisFontHeight: single;
@@ -239,6 +241,7 @@ type
     function GetTextSize(const AText: string): TSize;
 
     function GetTitleSize: TSize;
+    function GetXAxisTickText(AValue: Double): string;
     function GetLegendSize: TSize;
     function GetXAxisLabelSize: TSize;
     function GetYAxisLabelSize: TSize;
@@ -282,11 +285,13 @@ type
     function GetYAxisLabelSize(const ALabel: string): TSize;
 
     property Title: string read FTitle write FTitle;
+    property TitleAlignment: TAlignment read FTitleAlignment write FTitleAlignment;
     property TitleFontHeight: single read FTitleFontHeight write FTitleFontHeight;
     property TitleFontColor: TBGRAPixel read FTitleFontColor write FTitleFontColor;
     property TitleFontStyle: TFontStyles read FTitleFontStyle write FTitleFontStyle;
 
     property XAxisLabel: string read FXAxisLabel write FXAxisLabel;
+    property XAxisTimeFormat: Boolean read FXAxisTimeFormat write FXAxisTimeFormat;
     property XAxisLabelColor: TBGRAPixel read FXAxisLabelColor write FXAxisLabelColor;
     property XAxisFontHeight: single read FXAxisFontHeight write FXAxisFontHeight;
     property XAxisFontColor: TBGRAPixel read FXAxisFontColor write FXAxisFontColor;
@@ -623,11 +628,13 @@ begin
   FBackgroundColor := clBtnFace;
 
   FTitle := 'Chart';
+  FTitleAlignment := taCenter;
   FTitleFontColor := clBlack;
   FTitleFontHeight := 0;
   FTitleFontStyle := [fsBold];
 
   FXAxisLabel := 'X Axis';
+  FXAxisTimeFormat := False;
 
   FXAxisLabelColor := clGray;
   FXAxisFontColor := clBlack;
@@ -929,6 +936,16 @@ begin
   end;
 end;
 
+function TChart.GetXAxisTickText(AValue: Double): string;
+var
+  Seconds: Int64;
+begin
+  if not FXAxisTimeFormat then Exit(GetString(AValue));
+  Seconds := Round(AValue);
+  if Abs(AValue - Seconds) > 1e-4 then Exit(GetString(AValue) + ' s');
+  Result := Format('%.2d:%.2d', [Seconds div 60, Seconds mod 60]);
+end;
+
 function TChart.GetXAxisLabelSize: TSize;
 var
   Size: TSize;
@@ -941,11 +958,11 @@ begin
 
   Result := GetTextSize(FXAxisLabel);
 
-  Size := GetTextSize(GetString(FDataArea.Left));
+  Size := GetTextSize(GetXAxisTickText(FDataArea.Left));
   Result.Height := Max(Result.Height, Size.Height);
   Result.Width  := Max(Result.Width,  Size.Width);
 
-  Size := GetTextSize(GetString(FDataArea.Right));
+  Size := GetTextSize(GetXAxisTickText(FDataArea.Right));
   Result.Height := Max(Result.Height, Size.Height);
   Result.Width  := Max(Result.Width,  Size.Width);
 end;
@@ -1076,7 +1093,7 @@ begin
       Value := I * FXIncrementF;
       X := PxFromAreaFToArea(Value);
       DrawLine(X, FDrawingArea.Bottom, X, FDrawingArea.Top, FYGridLineColor, FYGridLineWidth * FScale);
-      DrawText(X, FDrawingArea.Bottom + YShift, GetString(Value), FXAxisFontColor, taCenter, taAlignTop);
+      DrawText(X, FDrawingArea.Bottom + YShift, GetXAxisTickText(Value), FXAxisFontColor, taCenter, taAlignTop);
     end;
 
   if FXAxisLabel <> '' then
@@ -1107,8 +1124,12 @@ begin
 
   if FYAxisLabel <> '' then
   begin
-    DrawText(FDrawingArea.Left + XShift, FDrawingArea.Top + GetTextSize(FYAxisLabel).Height,
-      FYAxisLabel, FYAxisLabelColor, taRightJustify, taVerticalCenter);
+    if FTitleAlignment = taLeftJustify then
+      DrawText(FDrawingArea.Right, FDrawingArea.Top + YShift,
+        FYAxisLabel, FYAxisLabelColor, taRightJustify, taAlignBottom)
+    else
+      DrawText(FDrawingArea.Left + XShift, FDrawingArea.Top + GetTextSize(FYAxisLabel).Height,
+        FYAxisLabel, FYAxisLabelColor, taRightJustify, taVerticalCenter);
   end;
 
   // Draw Chart Title
@@ -1120,7 +1141,12 @@ begin
   SetCurrentFontHeight(Trunc(FTitleFontHeight * FScale));
 
   YShift := (FSpacer * FScale) * 0.5;
-  DrawText((FDrawingArea.Left + FDrawingArea.Right) * 0.5, FDrawingArea.Top + YShift, FTitle, FTitleFontColor, taCenter, taAlignBottom);
+  case FTitleAlignment of
+    taLeftJustify: X := FSpacer * FScale;
+    taRightJustify: X := FWidth - FSpacer * FScale;
+    else X := (FDrawingArea.Left + FDrawingArea.Right) * 0.5;
+  end;
+  DrawText(X, FDrawingArea.Top + YShift, FTitle, FTitleFontColor, FTitleAlignment, taAlignBottom);
 end;
 
 procedure TChart.DrawLine(x0, y0, x1, y1: single; APenColor: TBGRAPixel; APenWidth: single);

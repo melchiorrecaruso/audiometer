@@ -53,6 +53,7 @@ type
 
   TCustomDrawer = class(TThread)
   private
+    FCompactDisplay: Boolean;
     FTrack: TTrack;
     FScreen: TBGRABitmap;
     function NewDefaultChart: TChart;
@@ -62,6 +63,7 @@ type
     destructor Destroy; override;
     procedure Execute; override;
     procedure RaiseIfFailed;
+    property CompactDisplay: Boolean read FCompactDisplay write FCompactDisplay;
   end;
 
   TBlockDrawer = class(TCustomDrawer)
@@ -81,6 +83,7 @@ type
 
   TWaveDrawer = class(TCustomDrawer)
   private
+    procedure DrawCompact;
     procedure Draw; override;
   end;
 
@@ -119,6 +122,9 @@ const
   clrSkyBlu : TBGRAPixel = (blue: $CF; green: $9F; red: $72; alpha: 255);
   {$ENDIF}
 
+function DashboardChartBounds(AModes: TScreenDrawerModes;
+  AWidth, AHeight: Integer; AMode: TScreenDrawerMode): TRect;
+
 var
   ScreenDrawer: TScreenDrawer = nil;
 
@@ -126,37 +132,19 @@ var
 implementation
 
 uses
-  Math;
+  Math, UITheme, BGRAFreeType;
 
 function GetColor(AFactor: double): TBGRAPixel;
 const
-  // Black, dark blue, purple, red, orange, yellow, white, interpolated
-  // linearly between evenly spaced points.
-  {$IFDEF RGBAPIXEL}
-  {** Channels if ordered RGBA ordered }
-  BaseColors: array[0..6] of TBGRAPixel =
-    ((red: $00; green: $00; blue: $00; alpha: 255),  // #000000
-     (red: $00; green: $00; blue: $70; alpha: 255),  // #000070
-     (red: $70; green: $00; blue: $90; alpha: 255),  // #700090
-     (red: $D0; green: $00; blue: $30; alpha: 255),  // #D00030
-     (red: $FF; green: $80; blue: $00; alpha: 255),  // #FF8000
-     (red: $FF; green: $FF; blue: $00; alpha: 255),  // #FFFF00
-     (red: $FF; green: $FF; blue: $FF; alpha: 255)); // #FFFFFF
-  {$ELSE}
-  {** Channels if ordered BGRA ordered }
-  BaseColors: array[0..6] of TBGRAPixel =
-    ((blue: $00; green: $00; red: $00; alpha: 255),  // #000000
-     (blue: $70; green: $00; red: $00; alpha: 255),  // #000070
-     (blue: $90; green: $00; red: $70; alpha: 255),  // #700090
-     (blue: $30; green: $00; red: $D0; alpha: 255),  // #D00030
-     (blue: $00; green: $80; red: $FF; alpha: 255),  // #FF8000
-     (blue: $00; green: $FF; red: $FF; alpha: 255),  // #FFFF00
-     (blue: $FF; green: $FF; red: $FF; alpha: 255)); // #FFFFFF
-  {$ENDIF}
+  // Magma-inspired ramp from the supplied mockup, interpolated in RGB.
+  // Named RGB components avoid assumptions about the widgetset's pixel order.
+  BaseColors: array[0..6, 0..2] of Byte =
+    ((0, 0, 4), (44, 17, 95), (114, 31, 129), (183, 55, 121),
+     (241, 96, 93), (254, 175, 120), (252, 253, 191));
 var
   Seg: Integer;
   Fraction: Double;
-  C1, C2: TBGRAPixel;
+  C1, C2: Integer;
 begin
   if AFactor < 0 then AFactor := 0;
   if AFactor > 1 then AFactor := 1;
@@ -166,13 +154,42 @@ begin
 
   Fraction := AFactor * High(BaseColors) - Seg;
 
-  C1 := BaseColors[Seg];
-  C2 := BaseColors[Seg + 1];
-
-  Result.red   := C1.red   + Round((C2.red   - C1.red)   * Fraction);
-  Result.green := C1.green + Round((C2.green - C1.green) * Fraction);
-  Result.blue  := C1.blue  + Round((C2.blue  - C1.blue)  * Fraction);
+  C1 := Seg;
+  C2 := Seg + 1;
+  Result.red := BaseColors[C1, 0] + Round((BaseColors[C2, 0] - BaseColors[C1, 0]) * Fraction);
+  Result.green := BaseColors[C1, 1] + Round((BaseColors[C2, 1] - BaseColors[C1, 1]) * Fraction);
+  Result.blue := BaseColors[C1, 2] + Round((BaseColors[C2, 2] - BaseColors[C1, 2]) * Fraction);
   Result.alpha := 255;
+end;
+
+// Visual interpolation only: the values and axis limits remain unmodified.
+procedure PaintCurve(AChart: TChart; ACanvas: TBGRABitmap;
+  const Values: TDoubleVector; XStart, XStep, Baseline: Double;
+  AColor: TBGRAPixel; AFill: Boolean);
+var
+  Points, Area: ArrayOfTPointF;
+  I: Integer;
+  FillColor: TBGRAPixel;
+begin
+  if Length(Values) = 0 then Exit;
+  SetLength(Points, Length(Values));
+  for I := 0 to High(Values) do
+    Points[I] := PointF(AChart.DataToCanvasX(XStart + I * XStep),
+      AChart.DataToCanvasY(Values[I]));
+  if AFill and (Length(Points) > 1) then
+  begin
+    SetLength(Area, Length(Points) + 2);
+    Area[0] := PointF(Points[0].x, AChart.DataToCanvasY(Baseline));
+    for I := 0 to High(Points) do Area[I + 1] := Points[I];
+    Area[High(Area)] := PointF(Points[High(Points)].x, AChart.DataToCanvasY(Baseline));
+    FillColor := AColor;
+    FillColor.alpha := 30;
+    ACanvas.DrawPolygonAntialias(Area, BGRA(0, 0, 0, 0), 0, FillColor);
+  end;
+  if Length(Points) = 1 then
+    ACanvas.SetPixel(Round(Points[0].x), Round(Points[0].y), AColor)
+  else
+    ACanvas.DrawPolyLineAntialias(Points, AColor, 1.4, BGRA(0, 0, 0, 0));
 end;
 
 function NewDefaultChart: TChart;
@@ -180,9 +197,13 @@ begin
   result := TChart.Create;
   result.LegendEnabled := False;
 
-  result.TitleFontHeight := 12;
-  result.XAxisFontHeight := 12;
-  result.YAxisFontHeight := 12;
+  result.TitleFontHeight := 11;
+  result.TitleAlignment := taLeftJustify;
+  result.TitleFontStyle := [];
+  result.XAxisFontHeight := 9;
+  result.YAxisFontHeight := 9;
+  result.XAxisFontStyle := [];
+  result.YAxisFontStyle := [];
 
   result.XGridLineWidth := 0;
   result.YGridLineWidth := 0;
@@ -191,20 +212,24 @@ begin
 
   result.Scale := 1.0;
 
-  result.BackgroundColor := clBlack;
-  result.TitleFontColor  := clLtGray;
-  result.XAxisLabelColor := clGray;
-  result.YAxisLabelColor := clGray;
-  result.XAxisFontColor  := clLtGray;
-  result.YAxisFontColor  := clLtGray;
-  result.XAxisLineColor  := clYellow;
-  result.YAxisLineColor  := clYellow;
+  result.BackgroundColor := Theme.Surface;
+  result.TitleFontColor  := Theme.TextPrimary;
+  result.XAxisLabelColor := Theme.TextSecondary;
+  result.YAxisLabelColor := Theme.TextSecondary;
+  result.XAxisFontColor  := Theme.TextSecondary;
+  result.YAxisFontColor  := Theme.TextSecondary;
+  result.XAxisLineColor  := Theme.Border;
+  result.YAxisLineColor  := Theme.Border;
+  result.XGridLineColor := Theme.Border;
+  result.YGridLineColor := Theme.Border;
+  result.XGridLineWidth := 0.5;
+  result.YGridLineWidth := 0.5;
 
   result.TextureHeight := 1;
   result.TextureWidth  := 1;
-  result.TextureBackgroundColor := clBlack;
+  result.TextureBackgroundColor := Theme.Surface;
 
-  result.PenColor := clBlack;
+  result.PenColor := Theme.Surface;
 
   result.XMinF  := 0;
   result.YMinF  := 0;
@@ -224,7 +249,7 @@ begin
   // create and configure the chart
   Chart := NewDefaultChart;
   try
-  Chart.Title      := 'Energy & peaks (1s blocks)';
+  Chart.Title      := 'Dynamic range';
   Chart.XAxisLabel := 'Block';
   Chart.XIntegerTicks := True;
   Chart.YAxisLabel := 'dBFS';
@@ -240,7 +265,8 @@ begin
   Points[0].y := -96;
   Points[1].x := 30;
   Points[1].y := 0;
-  Chart.AddPolygon(Points, '');
+  Chart.AddPixel(Points[0].x, Points[0].y, Theme.Surface);
+  Chart.AddPixel(Points[1].x, Points[1].y, Theme.Surface);
 
   // draw chart on screen
   Chart.Draw(ABitmap, ABitmap.Width, ABitmap.Height, True);
@@ -272,7 +298,8 @@ begin
   Points[0].y := -96;
   Points[1].x := 44100 div 2;
   Points[1].y := 0;
-  Chart.AddPolygon(Points, '');
+  Chart.AddPixel(Points[0].x, Points[0].y, Theme.Surface);
+  Chart.AddPixel(Points[1].x, Points[1].y, Theme.Surface);
   // draw Chart on screen
   Chart.Draw(ABitmap, ABitmap.Width, ABitmap.Height, True);
   finally
@@ -297,7 +324,8 @@ begin
   Points[0].y := 0;
   Points[1].x := 96;
   Points[1].y := 22050;
-  Chart.AddPolygon(Points, '');
+  Chart.AddPixel(Points[0].x, Points[0].y, Theme.Surface);
+  Chart.AddPixel(Points[1].x, Points[1].y, Theme.Surface);
   // draw chart on screen
   Chart.Draw(ABitmap, ABitmap.Width, ABitmap.Height, True);
   finally
@@ -330,7 +358,8 @@ begin
   Points[0].y := -1;
   Points[1].x := 100;
   Points[1].y := 1;
-  Chart.AddPolygon(Points, '');
+  Chart.AddPixel(Points[0].x, Points[0].y, Theme.Surface);
+  Chart.AddPixel(Points[1].x, Points[1].y, Theme.Surface);
   SetLength(Points, 0);
   // draw Chart on screen
   Chart.Draw(ABitmap, ABitmap.Width, ABitmap.Height, True);
@@ -348,7 +377,7 @@ begin
   Chart := NewDefaultChart;
   try
   Chart.LegendEnabled := True;
-  Chart.Title := 'ShortTerm & Momentary Loudness';
+  Chart.Title := 'Loudness';
   Chart.XAxisLabel := 's';
   Chart.YAxisLabel := 'LUFS';
 
@@ -364,12 +393,58 @@ begin
   Points[0].y := -70;
   Points[1].x := 100;
   Points[1].y := 5;
-  Chart.AddPolygon(Points, '');
+  Chart.AddPixel(Points[0].x, Points[0].y, Theme.Surface);
+  Chart.AddPixel(Points[1].x, Points[1].y, Theme.Surface);
   SetLength(Points, 0);
   // draw Chart on screen
   Chart.Draw(ABitmap, ABitmap.Width, ABitmap.Height, True);
   finally
     Chart.Free;
+  end;
+end;
+
+// Layout shared by the real renderers and geometry regression tests.
+function DashboardChartBounds(AModes: TScreenDrawerModes;
+  AWidth, AHeight: Integer; AMode: TScreenDrawerMode): TRect;
+const
+  Order: array[0..3] of TScreenDrawerMode =
+    (smDynamicRange, smLoudness, smFreqSpectrum, smSpectrogram);
+var
+  Kind: TScreenDrawerMode;
+  I, Count, Index, Gap, Top, Columns, Rows, CellWidth, CellHeight, WaveHeight: Integer;
+begin
+  Result := Rect(0, 0, 0, 0);
+  if not (AMode in AModes) or (AWidth <= 0) or (AHeight <= 0) then Exit;
+  Count := 0;
+  for Kind := Low(TScreenDrawerMode) to High(TScreenDrawerMode) do
+    if Kind in AModes then Inc(Count);
+  if Count = 1 then Exit(Rect(0, 0, AWidth, AHeight));
+  Gap := Min(12, Min(AWidth div 10, AHeight div 10));
+  Top := 0;
+  if smWaveForm in AModes then
+  begin
+    WaveHeight := AHeight * 38 div 100;
+    if AMode = smWaveForm then Exit(Rect(0, 0, AWidth, WaveHeight));
+    Top := WaveHeight + Gap;
+    Dec(Count);
+  end;
+  Columns := Min(2, Count);
+  Rows := (Count + Columns - 1) div Columns;
+  CellWidth := (AWidth - (Columns - 1) * Gap) div Columns;
+  CellHeight := (AHeight - Top - (Rows - 1) * Gap) div Rows;
+  Index := 0;
+  for I := Low(Order) to High(Order) do
+  begin
+    Kind := Order[I];
+    if Kind in AModes then
+    begin
+      if Kind = AMode then
+        Exit(Rect((Index mod Columns) * (CellWidth + Gap),
+          Top + (Index div Columns) * (CellHeight + Gap),
+          (Index mod Columns) * (CellWidth + Gap) + CellWidth,
+          Top + (Index div Columns) * (CellHeight + Gap) + CellHeight));
+      Inc(Index);
+    end;
   end;
 end;
 
@@ -393,176 +468,69 @@ end;
 
 procedure TScreenDrawer.Execute;
 var
-  BlockDrawer: TBlockDrawer;
-  LoudnessDrawer: TLoudnessDrawer;
-  SpectrumDrawer: TSpectrumDrawer;
-  SpectrogramDrawer: TSpectrogramDrawer;
-  WaveDrawer: TWaveDrawer;
-  ChartCount: longint;
-  BaseHeight: longint;
+  Worker: TCustomDrawer;
   Bit: TBGRABitmap;
-  OffSet: longint;
+  Kind: TScreenDrawerMode;
+  Area: TRect;
+  X, Y, Radius: Integer;
 begin
-  BlockDrawer := nil;
-  LoudnessDrawer := nil;
-  SpectrumDrawer := nil;
-  SpectrogramDrawer := nil;
-  WaveDrawer := nil;
+  Worker := nil;
   Bit := nil;
   FSuccessful := False;
   FErrorMessage := '';
   try
     try
-      if Assigned(FOnStart) then
-        Synchronize(FOnStart);
-
-      FScreen.FillTransparent;
-      if (FScreen.Width > 0) and (FScreen.Height > 0) and (FModes <> []) then
+      if Assigned(FOnStart) then Synchronize(FOnStart);
+      FScreen.Fill(Theme.Background);
+      for Kind := Low(TScreenDrawerMode) to High(TScreenDrawerMode) do
       begin
-
-    if Assigned(FTrack) and (FTrack.ChannelCount > 0) then
-    begin
-      OffSet     := 0;
-      ChartCount := 0;
-      if smDynamicRange in FModes then Inc(ChartCount);
-      if smLoudness     in FModes then Inc(ChartCount);
-      if smWaveForm     in FModes then Inc(ChartCount, FTrack.ChannelCount);
-      if smFreqSpectrum in FModes then Inc(ChartCount);
-      if smSpectrogram  in FModes then Inc(ChartCount);
-
-      BaseHeight := FScreen.Height div ChartCount;
-      if smDynamicRange in FModes then
-      begin
-        Bit := TBGRABitmap.Create(FScreen.Width, BaseHeight);
-        BlockDrawer := TBlockDrawer.Create(FTrack, Bit);
-        BlockDrawer.Start;
-        BlockDrawer.WaitFor;
-        BlockDrawer.RaiseIfFailed;
-        FScreen.PutImage(0, OffSet, Bit, dmSet);
-        Inc(OffSet, Bit.Height);
-        FreeAndNil(BlockDrawer);
-        FreeAndNil(Bit);
         if Terminated then Exit;
-      end;
-
-      if smLoudness in FModes then
-      begin
-        Bit := TBGRABitmap.Create(FScreen.Width, BaseHeight);
-        LoudnessDrawer := TLoudnessDrawer.Create(FTrack, Bit);
-        LoudnessDrawer.Start;
-        LoudnessDrawer.WaitFor;
-        LoudnessDrawer.RaiseIfFailed;
-        FScreen.PutImage(0, OffSet, Bit, dmSet);
-        Inc(OffSet, Bit.Height);
-        FreeAndNil(LoudnessDrawer);
+        Area := DashboardChartBounds(FModes, FScreen.Width, FScreen.Height, Kind);
+        if (Area.Width <= 0) or (Area.Height <= 0) then Continue;
+        Bit := TBGRABitmap.Create(Area.Width, Area.Height, Theme.Surface);
+        if Assigned(FTrack) and (FTrack.ChannelCount > 0) then
+        begin
+          case Kind of
+            smDynamicRange: Worker := TBlockDrawer.Create(FTrack, Bit);
+            smLoudness: Worker := TLoudnessDrawer.Create(FTrack, Bit);
+            smWaveForm: Worker := TWaveDrawer.Create(FTrack, Bit);
+            smFreqSpectrum: Worker := TSpectrumDrawer.Create(FTrack, Bit);
+            smSpectrogram: Worker := TSpectrogramDrawer.Create(FTrack, Bit);
+          end;
+          Worker.CompactDisplay := (Kind = smWaveForm) and (FModes <> [smWaveForm]);
+          Worker.Start;
+          Worker.WaitFor;
+          Worker.RaiseIfFailed;
+          FreeAndNil(Worker);
+        end
+        else
+          case Kind of
+            smDynamicRange: DrawDefaultBlockChart(Bit);
+            smLoudness: DrawDefaultLoudnessChart(Bit);
+            smWaveForm: DrawDefaultWaveChart(Bit);
+            smFreqSpectrum: DrawDefaultSpectrumChart(Bit);
+            smSpectrogram: DrawDefaultSpectrogramChart(Bit);
+          end;
+        // Round the card corners without resampling any chart coordinates.
+        Radius := Min(7, Min(Bit.Width div 2, Bit.Height div 2));
+        for Y := 0 to Radius - 1 do
+          for X := 0 to Radius - 1 do
+            if Sqr(X - Radius + 0.5) + Sqr(Y - Radius + 0.5) > Sqr(Radius) then
+            begin
+              Bit.SetPixel(X, Y, Theme.Background);
+              Bit.SetPixel(Bit.Width - 1 - X, Y, Theme.Background);
+              Bit.SetPixel(X, Bit.Height - 1 - Y, Theme.Background);
+              Bit.SetPixel(Bit.Width - 1 - X, Bit.Height - 1 - Y, Theme.Background);
+            end;
+        FScreen.PutImage(Area.Left, Area.Top, Bit, dmSet);
         FreeAndNil(Bit);
-        if Terminated then Exit;
       end;
-
-      if smWaveForm in FModes then
-      begin
-        Bit := TBGRABitmap.Create(FScreen.Width, BaseHeight * FTrack.ChannelCount);
-        WaveDrawer := TWaveDrawer.Create(FTrack, Bit);
-        WaveDrawer.Start;
-        WaveDrawer.WaitFor;
-        WaveDrawer.RaiseIfFailed;
-        FScreen.PutImage(0, OffSet, Bit, dmSet);
-        Inc(OffSet, Bit.Height);
-        FreeAndNil(WaveDrawer);
-        FreeAndNil(Bit);
-        if Terminated then Exit;
-      end;
-
-      if smFreqSpectrum in FModes then
-      begin
-        Bit := TBGRABitmap.Create(FScreen.Width, BaseHeight);
-        SpectrumDrawer := TSpectrumDrawer.Create(FTrack, Bit);
-        SpectrumDrawer.Start;
-        SpectrumDrawer.WaitFor;
-        SpectrumDrawer.RaiseIfFailed;
-        FScreen.PutImage(0, OffSet, Bit, dmSet);
-        Inc(OffSet, Bit.Height);
-        FreeAndNil(SpectrumDrawer);
-        FreeAndNil(Bit);
-        if Terminated then Exit;
-      end;
-
-      if smSpectrogram in FModes then
-      begin
-       Bit := TBGRABitmap.Create(FScreen.Width, BaseHeight);
-       SpectrogramDrawer := TSpectrogramDrawer.Create(FTrack, Bit);
-       SpectrogramDrawer.Start;
-       SpectrogramDrawer.WaitFor;
-       SpectrogramDrawer.RaiseIfFailed;
-       FScreen.PutImage(0, OffSet, Bit, dmSet);
-       Inc(OffSet, Bit.Height);
-       FreeAndNil(SpectrogramDrawer);
-       FreeAndNil(Bit);
-       if Terminated then Exit;
-     end;
-
-    end else
-    begin
-      OffSet     := 0;
-      ChartCount := 0;
-      if smDynamicRange in FModes then Inc(ChartCount);
-      if smLoudness     in FModes then Inc(ChartCount);
-      if smWaveForm     in FModes then Inc(ChartCount);
-      if smFreqSpectrum in FModes then Inc(ChartCount);
-      if smSpectrogram  in FModes then Inc(ChartCount);
-
-      BaseHeight := FScreen.Height div ChartCount;
-
-      Bit := TBGRABitmap.Create(FScreen.Width, BaseHeight);
-      if smDynamicRange in FModes then
-      begin
-        DrawDefaultBlockChart(Bit);
-        FScreen.PutImage(0, OffSet, Bit, dmSet);
-        Inc(OffSet, Bit.Height);
-      end;
-
-      if smLoudness in FModes then
-      begin
-        DrawDefaultLoudnessChart(Bit);
-        FScreen.PutImage(0, OffSet, Bit, dmSet);
-        Inc(OffSet, Bit.Height);
-      end;
-
-      if smWaveForm in FModes then
-      begin
-        DrawDefaultWaveChart(Bit);
-        FScreen.PutImage(0, OffSet, Bit, dmSet);
-        Inc(OffSet, Bit.Height);
-      end;
-
-      if smFreqSpectrum in FModes then
-      begin
-        DrawDefaultSpectrumChart(Bit);
-        FScreen.PutImage(0, OffSet, Bit, dmSet);
-        Inc(OffSet, Bit.Height);
-      end;
-
-      if smSpectrogram  in FModes then
-      begin
-        DrawDefaultSpectrogramChart(Bit);
-        FScreen.PutImage(0, OffSet, Bit, dmSet);
-        Inc(OffSet, Bit.Height);
-      end;
-      FreeAndNil(Bit);
-    end;
-      end;
-
       FSuccessful := True;
     except
-      on E: Exception do
-        FErrorMessage := Format('%s: %s', [E.ClassName, E.Message]);
+      on E: Exception do FErrorMessage := Format('%s: %s', [E.ClassName, E.Message]);
     end;
   finally
-    FreeAndNil(BlockDrawer);
-    FreeAndNil(LoudnessDrawer);
-    FreeAndNil(SpectrumDrawer);
-    FreeAndNil(SpectrogramDrawer);
-    FreeAndNil(WaveDrawer);
+    FreeAndNil(Worker);
     FreeAndNil(Bit);
   end;
 end;
@@ -601,41 +569,7 @@ end;
 
 function TCustomDrawer.NewDefaultChart: TChart;
 begin
-  result := TChart.Create;
-  result.LegendEnabled := False;
-
-  result.TitleFontHeight := 12;
-  result.XAxisFontHeight := 12;
-  result.YAxisFontHeight := 12;
-
-  result.XGridLineWidth := 0;
-  result.YGridLineWidth := 0;
-  result.XAxisLineWidth := 1;
-  result.YAxisLineWidth := 1;
-
-  result.Scale := 1.0;
-
-  result.BackgroundColor := clBlack;
-  result.TitleFontColor  := clLtGray;
-  result.XAxisFontColor  := clLtGray;
-  result.YAxisFontColor  := clLtGray;
-  result.XAxisLabelColor := clGray;
-  result.YAxisLabelColor := clGray;
-  result.XAxisLineColor  := clYellow;
-  result.YAxisLineColor  := clYellow;
-
-  result.TextureHeight := 1;
-  result.TextureWidth  := 1;
-  result.TextureBackgroundColor := clBlack;
-
-  result.PenColor := clBlack;
-
-  result.XMinF  := 0;
-  result.YMinF  := 0;
-  result.XCount := 8;
-  result.YCount := 5;
-
-  result.YAxisLabelLength := result.GetXAxisLabelSize('Amplitude').Width;
+  Result := Drawers.NewDefaultChart;
 end;
 
 // TBlockDrawer
@@ -649,24 +583,10 @@ var
   Chart: TChart;
   MaxDB, MinDB: double;
 
-  // Domain-specific bars are rasterized here so TChart remains generic.
   procedure PaintBars(AChart: TChart; ACanvas: TBGRABitmap);
-  var
-    i, X0, X1, YBase, YRms, YPeak: longint;
   begin
-    YBase := Round(AChart.DataToCanvasY(MinDB));
-    for i := 0 to High(RmsValues) do
-    begin
-      X0 := Round(AChart.DataToCanvasX((i + 1) - 0.35));
-      X1 := Round(AChart.DataToCanvasX((i + 1) + 0.35));
-      if X1 <= X0 then X1 := X0 + 1;
-      YRms := Round(AChart.DataToCanvasY(RmsValues[i]));
-      ACanvas.FillRect(X0, Min(YRms, YBase), X1, Max(YRms, YBase) + 1,
-        clrYellow);
-      YPeak := Round(AChart.DataToCanvasY(PeakValues[i]));
-      ACanvas.FillRect(X0, Min(YPeak, YRms), X1, Max(YPeak, YRms) + 1,
-        clrRed);
-    end;
+    PaintCurve(AChart, ACanvas, RmsValues, 1, 1, MinDB, Theme.ChannelLeft, True);
+    PaintCurve(AChart, ACanvas, PeakValues, 1, 1, MinDB, Theme.ChannelRight, False);
   end;
 
 begin
@@ -675,13 +595,10 @@ begin
   // create and configure the chart
   Chart := NewDefaultChart;
   try
-  Chart.Title      := 'Energy & peaks (1s blocks)';
+  Chart.Title      := 'Dynamic range';
   Chart.XAxisLabel := 'Block';
   Chart.XIntegerTicks := True;
   Chart.YAxisLabel := 'dBFS';
-  Chart.TitleFontColor := clrwhite;
-  Chart.XAxisFontColor := clrWhite;
-  Chart.YAxisFontColor := clrWhite;
 
   MinDB := -6 * FTrack.BitsPerSample;
   MaxDB :=  0;
@@ -721,7 +638,7 @@ begin
     // NewDefaultChart already fixes XMinF at zero. The original polygons
     // determined only the upper horizontal bound.
     Chart.XMaxF := Length(RmsValues) + 0.35;
-    Chart.AddPixel(0, MinDB, clBlack);
+    Chart.AddPixel(0, MinDB, Theme.Background);
   end;
   // draw Chart on screen, with the bars below the axes
   Chart.Draw(FScreen, FScreen.Width, FScreen.Height, True, @PaintBars);
@@ -743,27 +660,12 @@ var
   Factor: single;
   MaxDB, MinDB: TDouble;
 
-  // Domain-specific spectrum bars are kept out of the generic chart unit.
   procedure PaintBars(AChart: TChart; ACanvas: TBGRABitmap);
-  var
-    i, X0, X1, YAmp, YBase, YPeak0, YPeak1: longint;
-    FreqIndex: TDouble;
   begin
-    YBase := Round(AChart.DataToCanvasY(MinDB));
-    for i := 0 to High(Amplitudes) do
-    begin
-      FreqIndex := (i + 1) * Factor;
-      X0 := Round(AChart.DataToCanvasX(FreqIndex - 0.25 * Factor));
-      X1 := Round(AChart.DataToCanvasX(FreqIndex + 0.25 * Factor));
-      if X1 <= X0 then X1 := X0 + 1;
-      YAmp := Round(AChart.DataToCanvasY(Amplitudes[i]));
-      ACanvas.FillRect(X0, Min(YAmp, YBase), X1, Max(YAmp, YBase) + 1,
-        clrYellow);
-      YPeak0 := Round(AChart.DataToCanvasY(Peaks[i]));
-      YPeak1 := Round(AChart.DataToCanvasY(Min(Peaks[i] + 0.5, 0)));
-      ACanvas.FillRect(X0, Min(YPeak0, YPeak1), X1,
-        Max(YPeak0, YPeak1) + 1, clrRed);
-    end;
+    PaintCurve(AChart, ACanvas, Amplitudes, Factor, Factor, MinDB,
+      Theme.ChannelLeft, True);
+    PaintCurve(AChart, ACanvas, Peaks, Factor, Factor, MinDB,
+      Theme.ChannelRight, False);
   end;
 
 begin
@@ -775,9 +677,6 @@ begin
   Chart.Title      := 'Frequency spectrum';
   Chart.XAxisLabel := 'Hz';
   Chart.YAxisLabel := 'dBFS';
-  Chart.TitleFontColor := clrwhite;
-  Chart.XAxisFontColor := clrWhite;
-  Chart.YAxisFontColor := clrWhite;
 
   MinDB := -6 * FTrack.BitsPerSample;
   MaxDB :=  0;
@@ -809,7 +708,7 @@ begin
     // implementation. Only the last bar supplied the automatic upper bound.
     FreqIndex := Length(Amplitudes) * Factor;
     Chart.XMaxF := FreqIndex + 0.25 * Factor;
-    Chart.AddPixel(0, MinDB, clBlack);
+    Chart.AddPixel(0, MinDB, Theme.Background);
   end;
   // draw chart on screen, with the bars below the axes
   Chart.Draw(FScreen, FScreen.Width, FScreen.Height, True, @PaintBars);
@@ -902,11 +801,8 @@ begin
   Chart.Title := 'Spectrogram';
   Chart.XAxisLabel := 's';
   Chart.YAxisLabel := 'Hz';
-  Chart.TitleFontColor := clrWhite;
-  Chart.XAxisFontColor := clrWhite;
-  Chart.YAxisFontColor := clrWhite;
 
-  Chart.AddPixel(FTrack.DurationSeconds, FTrack.Samplerate * 0.5, clblack);
+  Chart.AddPixel(FTrack.DurationSeconds, FTrack.Samplerate * 0.5, Theme.Background);
   // draw chart on screen, with the spectrogram below the axes
   Chart.Draw(FScreen, FScreen.Width, FScreen.Height, True, @PaintImage);
   finally
@@ -916,6 +812,86 @@ end;
 
 // TWaveDrawer
 
+procedure TWaveDrawer.DrawCompact;
+var
+  Chart: TChart;
+  Channel, Y: Integer;
+  Center: Double;
+  Name: string;
+
+  procedure PaintEnvelope(AChart: TChart; ACanvas: TBGRABitmap);
+  var
+    Ch, X, PX, Y0, Y1: Integer;
+    Mid: Double;
+    Pixel: TBGRAPixel;
+    OldClip, Lane: TRect;
+  begin
+    OldClip := ACanvas.ClipRect;
+    try
+      for Ch := 0 to FTrack.ChannelCount - 1 do
+      begin
+        Mid := 2 * (FTrack.ChannelCount - Ch) - 1;
+        Lane := OldClip;
+        Lane.Top := Max(Lane.Top, Round(AChart.DataToCanvasY(Mid + 1)));
+        Lane.Bottom := Min(Lane.Bottom, Round(AChart.DataToCanvasY(Mid - 1)));
+        ACanvas.ClipRect := Lane;
+        Y0 := Round(AChart.DataToCanvasY(Mid));
+        ACanvas.DrawLineAntialias(Lane.Left, Y0, Lane.Right, Y0, Theme.Border, 0.6);
+        if Odd(Ch) then Pixel := Theme.ChannelRight else Pixel := Theme.ChannelLeft;
+        for X := 0 to FScreen.Width - 1 do
+        begin
+          PX := Round(AChart.DataToCanvasX(X / Max(1, FScreen.Width - 1) * FTrack.DurationSeconds));
+          Y0 := Round(AChart.DataToCanvasY(Mid + FTrack.WaveformMin(Ch, X)));
+          Y1 := Round(AChart.DataToCanvasY(Mid + FTrack.WaveformMax(Ch, X)));
+          ACanvas.FillRect(PX, Min(Y0, Y1), PX + 1, Max(Y0, Y1) + 1, Pixel);
+        end;
+      end;
+    finally
+      ACanvas.ClipRect := OldClip;
+    end;
+  end;
+
+begin
+  if (FTrack.ChannelCount = 0) or (FTrack.SampleCount = 0) then Exit;
+  FTrack.PrepareWaveformCache(FScreen.Width);
+  Chart := NewDefaultChart;
+  try
+    Chart.Title := 'Waveform';
+    Chart.YAxisLabel := '';
+    Chart.XAxisTimeFormat := FTrack.DurationSeconds >= 1;
+    if Chart.XAxisTimeFormat then Chart.XAxisLabel := ''
+    else Chart.XAxisLabel := 's';
+    Chart.XMinF := 0;
+    Chart.XMaxF := Max(1.0, FTrack.DurationSeconds);
+    Chart.YMinF := 0;
+    Chart.YMaxF := 2 * FTrack.ChannelCount;
+    Chart.XGridLineWidth := 0;
+    Chart.YGridLineWidth := 0;
+    Chart.XAxisLineWidth := 0;
+    Chart.YAxisLineWidth := 0;
+    Chart.YAxisFontColor := Theme.Surface;
+    Chart.YAxisLabelLength := 16;
+    Chart.AddPixel(0, 0, Theme.Surface);
+    Chart.Draw(FScreen, FScreen.Width, FScreen.Height, True, @PaintEnvelope);
+    if FileExists(DefaultFontFileName) then
+      FScreen.FontRenderer := TBGRAFreeTypeFontRenderer.Create;
+    FScreen.FontName := DefaultFontName;
+    FScreen.FontHeight := 11;
+    for Channel := 0 to FTrack.ChannelCount - 1 do
+    begin
+      Center := 2 * (FTrack.ChannelCount - Channel) - 1;
+      Y := Round(Chart.DataToCanvasY(Center)) - 6;
+      if FTrack.ChannelCount = 2 then
+      begin
+        if Channel = 0 then Name := 'L' else Name := 'R';
+      end else Name := IntToStr(Channel + 1);
+      FScreen.TextOut(10, Y, Name, Theme.TextSecondary);
+    end;
+  finally
+    Chart.Free;
+  end;
+end;
+
 procedure TWaveDrawer.Draw;
 var
   ch, Channel: longint;
@@ -924,6 +900,7 @@ var
   Bit: array of TBGRABitmap = nil;
   Chart: TChart;
   OffSet: longint;
+  ChannelColor: TBGRAPixel;
 
   // Draws the cached envelope of Channel below the axes.  The chart is used
   // only for axes and labels; no per-column chart items are allocated or
@@ -954,11 +931,16 @@ var
         Round(Min(PixelYMin, PixelYMax)),
         Round(PixelX) + 1,
         Round(Max(PixelYMin, PixelYMax)) + 1,
-        clrRed);
+        ChannelColor);
     end;
   end;
 
 begin
+  if FCompactDisplay then
+  begin
+    DrawCompact;
+    Exit;
+  end;
   if (FTrack.ChannelCount = 0) then Exit;
   if (FTrack.Samplecount  = 0) then Exit;
   // create a bitmap for each audio channel
@@ -978,18 +960,19 @@ begin
     try
     Chart.LegendEnabled := False;
     Chart.Title := Format('Waveform (%s)', [ChannelName(ch, FTrack.ChannelCount)]);
-    Chart.XAxisLabel := 's';
+    Chart.XAxisTimeFormat := FTrack.DurationSeconds >= 1;
+    if Chart.XAxisTimeFormat then Chart.XAxisLabel := ''
+    else Chart.XAxisLabel := 's';
     Chart.YAxisLabel := '';
-    Chart.TitleFontColor := clrwhite;
-    Chart.XAxisFontColor := clrWhite;
-    Chart.YAxisFontColor := clrWhite;
+    if Odd(ch) then ChannelColor := Theme.ChannelRight
+    else ChannelColor := Theme.ChannelLeft;
 
     Chart.YCount  := 4;
     Chart.YDeltaF := 0.5;
 
     Chart.PenWidth     := 1;
-    Chart.PenColor     := clrRed;
-    Chart.TextureColor := clrBlack;
+    Chart.PenColor     := ChannelColor;
+    Chart.TextureColor := Theme.Background;
 
     // calculate vertical size per channel section
     WindowySize := FScreen.Height div WindowyCount;
@@ -1003,8 +986,8 @@ begin
     Chart.XMaxF := Max(1.0, FTrack.DurationSeconds);
     // Keep CalculateDataArea active while the actual waveform is rendered
     // by PaintEnvelope.
-    Chart.AddPixel(0, -1, clrBlack);
-    Chart.AddPixel(Max(1.0, FTrack.DurationSeconds), 1, clrBlack);
+    Chart.AddPixel(0, -1, Theme.Background);
+    Chart.AddPixel(Max(1.0, FTrack.DurationSeconds), 1, Theme.Background);
     // draw Chart on bitmap, with the envelope below the axes
     Channel := ch;
     Chart.Draw(Bit[ch], Bit[ch].Width, Bit[ch].Height, True, @PaintEnvelope);
@@ -1083,25 +1066,22 @@ begin
   Chart := NewDefaultChart;
   try
     Chart.LegendEnabled := False;
-    Chart.Title := 'ShortTerm & Momentary Loudness';
+    Chart.Title := 'Loudness';
     Chart.XAxisLabel := 's';
     Chart.YAxisLabel := 'LUFS';
-    Chart.TitleFontColor := clrWhite;
-    Chart.XAxisFontColor := clrWhite;
-    Chart.YAxisFontColor := clrWhite;
     Chart.XMinF := 0;
     Chart.XMaxF := Max(1.0, FTrack.DurationSeconds);
     Chart.YMinF := MinLUFS;
     Chart.YMaxF := MaxLUFS;
     Chart.PenWidth := 1.5;
     // Keep valid bounds even for silence and tracks shorter than 100 ms.
-    Chart.AddPixel(0, MinLUFS, clrBlack);
+    Chart.AddPixel(0, MinLUFS, Theme.Background);
     // Meter time arguments are signed millisecond counts. Clamp before
     // narrowing the sample-based calculation to LongInt.
     TickCount := Min(int64(FTrack.SampleCount) * 10 div FTrack.SampleRate,
       int64(High(longint) div 100));
-    AddCurve(True, clrSkyBlu);
-    AddCurve(False, clrGreen);
+    AddCurve(True, Theme.ChannelRight);
+    AddCurve(False, Theme.ChannelLeft);
     Chart.Draw(FScreen, FScreen.Width, FScreen.Height);
   finally
     Chart.Free;
