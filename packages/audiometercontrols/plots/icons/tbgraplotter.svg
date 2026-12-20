@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <title>BGRA Plotter</title>
+  <rect x=".5" y=".5" width="23" height="23" rx="3" fill="#f8fafc" stroke="#cbd5e1"/>
+  <path d="M4 9h16M4 14h16" fill="none" stroke="#e2e8f0"/>
+  <path d="M4 4v16h16" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#dbeafe" stroke="#2563eb" stroke-width="1.5" stroke-linejoin="round">
+    <circle cx="15.5" cy="8.5" r="3.5"/>
+    <path d="m6 17 3-8 4 8Z"/>
+  </g>
+</svg>

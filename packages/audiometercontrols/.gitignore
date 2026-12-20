@@ -1,0 +1,4 @@
+/lib/
+/*.compiled
+/*.bak
+/backup/
