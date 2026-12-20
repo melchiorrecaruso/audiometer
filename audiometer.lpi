@@ -77,6 +77,10 @@
     </RunParams>
     <RequiredPackages>
       <Item>
+        <PackageName Value="AudioMeterControls"/>
+        <DefaultFilename Value="packages/audiometercontrols/audiometercontrols.lpk"/>
+      </Item>
+      <Item>
         <PackageName Value="LCLBase"/>
       </Item>
       <Item>
@@ -136,6 +140,11 @@
         <Filename Value="src/decoder.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="Decoder"/>
+      </Unit>
+      <Unit>
+        <Filename Value="src/trackplots.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="TrackPlots"/>
       </Unit>
       <Unit>
         <Filename Value="src/drawers.pas"/>

@@ -25,7 +25,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, Buttons, StdCtrls,
-  ExtCtrls, BaseFrm;
+  ExtCtrls, BaseFrm, DashboardControls;
 
 type
 
@@ -33,15 +33,16 @@ type
 
   TReportForm = class(TBaseForm)
     BtnPanel: TPanel;
+    ReportTitle: TLabel;
     Memo: TMemo;
     SaveDialog: TSaveDialog;
-    BorderShape: TShape;
-    BkgShape: TShape;
     SaveBtn: TSpeedButton;
     procedure FormCreate(Sender: TObject);
     procedure SaveBtnClick(Sender: TObject);
+  protected
+    procedure DoShow; override;
   public
-
+    procedure RefreshTheme;
   end;
 
 var
@@ -52,21 +53,32 @@ implementation
 {$R *.lfm}
 
 uses
-  Common;
+  Common, UITheme;
 
 { TReportForm }
 
 procedure TReportForm.FormCreate(Sender: TObject);
 begin
-  Color := clBlack;
   {$ifdef UNIX}
   Memo.Font.Name := 'Liberation Mono';
   {$endif}
   {$ifdef WINDOWS}
   Memo.Font.Name := 'Courier New';
   {$endif}
-  Memo.Font.Color := clWhite;
-  Memo.Color := clBlack;
+  RefreshTheme;
+end;
+
+procedure TReportForm.RefreshTheme;
+begin
+  ApplyTheme(Self);
+  BtnPanel.Color := Theme.Background;
+  ReportTitle.Font.Color := Theme.Accent;
+end;
+
+procedure TReportForm.DoShow;
+begin
+  RefreshTheme;
+  inherited DoShow;
 end;
 
 procedure TReportForm.SaveBtnClick(Sender: TObject);
