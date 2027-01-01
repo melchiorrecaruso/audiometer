@@ -352,7 +352,7 @@ type
     property Legend: TBGRAPlotLegend read FLegend write SetLegend;
     { Plot area background with alpha; clDefault or alpha 0: not filled. }
     property PlotColor: TBCColor read FPlotColor write SetPlotColor;
-    property PlotMargin: longint read FPlotMargin write SetPlotMargin;
+    property PlotMargin: longint read FPlotMargin write SetPlotMargin default 2;
   end;
 
 
@@ -1142,7 +1142,11 @@ end;
 
 procedure TCustomBGRAPlotter.SetPlotMargin(M: longint);
 begin
+  if (M < 0) or (M > 1000) then
+    raise EBGRAPlotError.Create('Invalid plot margin');
+  if FPlotMargin = M then Exit;
   FPlotMargin := M;
+  InvalidatePlot;
 end;
 
 procedure TCustomBGRAPlotter.PrepareText(B: TBGRABitmap; AFont: TFont; AScale: double);

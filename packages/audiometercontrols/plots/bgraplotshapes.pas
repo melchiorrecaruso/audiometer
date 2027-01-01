@@ -1225,7 +1225,7 @@ begin
         ApplyFont;
         ACanvas.Font.Alignment := FTextAlignment;
         ACanvas.Font.Layout := FTextLayout;
-        ACanvas.Font.Rotation := FMetrics[5];
+        ACanvas.Font.Rotation := DegToRad(FMetrics[5]);
         ACanvas.TextOut(P[0].X, P[0].Y, FText, FMetrics[2], FMetrics[3]);
       end;
       shDimension: begin

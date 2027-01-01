@@ -3,12 +3,85 @@ program test_plot_axes;
 {$mode objfpc}{$H+}
 
 uses Interfaces, Classes, Forms, Controls, SysUtils, Types, Math, Graphics, BGRABitmap, BGRABitmapTypes,
-  BGRAPlotter, BGRAPlotTypes, BGRAPlotTransform, BGRAPlotCanvas;
+  LCLIntf, TypInfo, BGRAPlotter, BGRAPlotTypes, BGRAPlotTransform, BGRAPlotCanvas, BGRAPlotShapes;
 
 type
   TTestPlot = class(TBGRAPlotter)
     function RasterRect(W, H, DPI: integer): TRect;
+    { Paint as for WM_PAINT; True if something darker than the white
+      background was drawn. Needs a parent with a handle. }
+    function PaintOnce: boolean;
   end;
+
+  { Event handlers that count their calls and can fail. }
+  TEvents = class
+    Views, Draws, Errors: integer;
+    FailDraw, FailOverlay: boolean;
+    LastError: string;
+    procedure ViewportChanged(Sender: TObject);
+    procedure DrawPlot(Sender: TObject; ACanvas: TBGRAPlotCanvas);
+    procedure DrawOverlay(Sender: TObject; ACanvas: TBGRAPlotCanvas);
+    procedure RenderError(Sender: TObject; E: Exception);
+    procedure ShapeClick(Sender: TObject; AShape: TBGRAPlotShape;
+      const P: TBGRAPlotPoint);
+  end;
+
+procedure TEvents.ViewportChanged(Sender: TObject);
+begin
+  Inc(Views);
+end;
+
+procedure TEvents.DrawPlot(Sender: TObject; ACanvas: TBGRAPlotCanvas);
+begin
+  Inc(Draws);
+  if not FailDraw then Exit;
+  ACanvas.SaveState; // left open: must not hide the error below
+  raise Exception.Create('draw failed');
+end;
+
+procedure TEvents.DrawOverlay(Sender: TObject; ACanvas: TBGRAPlotCanvas);
+begin
+  if FailOverlay then raise Exception.Create('overlay failed');
+end;
+
+procedure TEvents.RenderError(Sender: TObject; E: Exception);
+begin
+  Inc(Errors);
+  LastError := E.Message;
+end;
+
+procedure TEvents.ShapeClick(Sender: TObject; AShape: TBGRAPlotShape;
+  const P: TBGRAPlotPoint);
+begin
+  raise Exception.Create('click failed');
+end;
+
+function TTestPlot.PaintOnce: boolean;
+var
+  Bmp: Graphics.TBitmap;
+  B: TBGRABitmap;
+  X, Y: integer;
+begin
+  Result := False;
+  B := nil;
+  Bmp := Graphics.TBitmap.Create;
+  try
+    Bmp.SetSize(ClientWidth, ClientHeight);
+    Canvas.Handle := Bmp.Canvas.Handle;
+    try
+      Paint;
+    finally
+      Canvas.Handle := 0;
+    end;
+    B := TBGRABitmap.Create(Bmp);
+    for Y := 0 to B.Height - 1 do
+      for X := 0 to B.Width - 1 do
+        if B.GetPixel(X, Y).green < 128 then Result := True;
+  finally
+    B.Free;
+    Bmp.Free;
+  end;
+end;
 
 function TTestPlot.RasterRect(W, H, DPI: integer): TRect;
 begin
@@ -337,11 +410,12 @@ end;
   taking the mouse) must instead drop the drag. }
 procedure CheckBoxZoomCapture;
 var
-  Form: TForm;
+  Form, Other: TForm;
   Plot: TTestPlot;
   T: TBGRAPlotTransform;
   A, B: TBGRAPlotPoint;
   X0, Y0, X1, Y1: integer;
+  Taken: THandle;
 
   procedure Reset;
   begin
@@ -364,9 +438,19 @@ var
       raise Exception.Create('View changed after capture loss (' + Step + ')');
   end;
 
+  procedure CheckZoomed(const Error: string);
+  begin
+    if (Abs(Plot.Viewport.XMin - Min(A.X, B.X)) > 1e-6) or
+      (Abs(Plot.Viewport.XMax - Max(A.X, B.X)) > 1e-6) or
+      (Abs(Plot.Viewport.YMin - Min(A.Y, B.Y)) > 1e-6) or
+      (Abs(Plot.Viewport.YMax - Max(A.Y, B.Y)) > 1e-6) then
+      raise Exception.Create(Error);
+  end;
+
 begin
   { Capturing the mouse needs a window handle. }
   Form := TForm.CreateNew(nil);
+  Other := TForm.CreateNew(nil);
   Plot := TTestPlot.Create(nil);
   try
     Form.SetBounds(0, 0, 400, 300);
@@ -386,11 +470,7 @@ begin
     Plot.MouseMove([ssShift, ssLeft], X1, Y1);
     LoseCapture;
     Plot.MouseUp(mbLeft, [ssShift], X1, Y1);
-    if (Abs(Plot.Viewport.XMin - Min(A.X, B.X)) > 1e-6) or
-      (Abs(Plot.Viewport.XMax - Max(A.X, B.X)) > 1e-6) or
-      (Abs(Plot.Viewport.YMin - Min(A.Y, B.Y)) > 1e-6) or
-      (Abs(Plot.Viewport.YMax - Max(A.Y, B.Y)) > 1e-6) then
-      raise Exception.Create('Box zoom cancelled by capture release before MouseUp');
+    CheckZoomed('Box zoom cancelled by capture release before MouseUp');
 
     { Genuine capture loss during a box zoom: no zoom afterwards. }
     Reset;
@@ -419,8 +499,31 @@ begin
     CheckHome('pan, move');
     Plot.MouseUp(mbLeft, [], X1, Y1);
     CheckHome('pan, release');
+
+    { Another window takes the capture: it must keep it when the drag is
+      dropped, and the next drag must capture the mouse again. Only Win32
+      can fail here: on GTK2 the LCL forgets the lost capture by itself. }
+    Reset;
+    Plot.MouseDown(mbLeft, [ssShift, ssLeft], X0, Y0);
+    Plot.MouseMove([ssShift, ssLeft], X1, Y1);
+    LCLIntf.SetCapture(Other.Handle);
+    Plot.CaptureChanged; // Win32 has already sent it
+    Taken := LCLIntf.GetCapture;
+    if (Taken = 0) or Plot.MouseCapture then
+      raise Exception.Create('The other window did not take the capture');
+    Plot.MouseLeave;
+    if LCLIntf.GetCapture <> Taken then
+      raise Exception.Create('Dropping the drag released the capture of another window');
+    Plot.MouseDown(mbLeft, [ssShift, ssLeft], X0, Y0);
+    if not Plot.MouseCapture then
+      raise Exception.Create('Mouse not captured again after a capture loss');
+    Plot.MouseMove([ssShift, ssLeft], X1, Y1);
+    Plot.MouseUp(mbLeft, [ssShift], X1, Y1);
+    CheckZoomed('Box zoom not applied after a capture loss');
+    LCLIntf.ReleaseCapture; // GTK2 keeps a grab taken from another window
   finally
     Plot.Free;
+    Other.Free;
     Form.Free;
   end;
 end;
@@ -543,7 +646,8 @@ begin
     Plot.Viewport.SetCustomScale(vaX, @CbrtFwd, @CbrtInv);
     Plot.ZoomAt(PlotPoint(4, 4), 2);
     Plot.ResetView;
-    if Pointer(Plot.Viewport.Scales[vaX].ForwardFunc) <> Pointer(@CbrtFwd) then
+    if (Pointer(Plot.Viewport.Scales[vaX].ForwardFunc) <> Pointer(@CbrtFwd)) or
+      (Pointer(Plot.Viewport.Scales[vaX].InverseFunc) <> Pointer(@CbrtInv)) then
       raise Exception.Create('ResetView reverted the custom functions');
     CheckX('custom functions, reset', 3, 5);
 
@@ -556,6 +660,259 @@ begin
       raise Exception.Create('ResetView reverted the aspect');
   finally
     Plot.Free;
+  end;
+end;
+
+{ Equal scales compare equal, so setting the same view is not a change. }
+procedure CheckScaleEquality;
+var
+  Plot: TBGRAPlotter;
+  Events: TEvents;
+  A, B: TBGRAPlotScale;
+begin
+  A := psLinear;
+  B := A;
+  if not (A = B) then raise Exception.Create('Copied scale is not equal');
+  B := psLog10;
+  if A = B then raise Exception.Create('Different scale kinds are equal');
+  A := PlotCustomScale(@SqrtFwd, @SqrtInv);
+  B := PlotCustomScale(@SqrtFwd, @SqrtInv);
+  if not (A = B) then raise Exception.Create('Same custom scales are not equal');
+  B := PlotCustomScale(@CbrtFwd, @SqrtInv);
+  if A = B then raise Exception.Create('Different forward functions are equal');
+  B := PlotCustomScale(@SqrtFwd, @CbrtInv);
+  if A = B then raise Exception.Create('Different inverse functions are equal');
+  Events := TEvents.Create;
+  Plot := TBGRAPlotter.Create(nil);
+  try
+    Plot.Viewport.Configure(PlotBounds(0, 0, 8, 8), paFree, psLinear, psLinear);
+    Plot.SetHomeView;
+    Plot.OnViewportChanged := @Events.ViewportChanged;
+    Plot.ResetView;
+    Plot.Viewport.Configure(PlotBounds(0, 0, 8, 8), paFree, psLinear, psLinear);
+    if Events.Views <> 0 then
+      raise Exception.Create('OnViewportChanged without a change');
+    Plot.ZoomAt(PlotPoint(4, 4), 2);
+    Plot.ResetView;
+    if Events.Views <> 2 then raise Exception.Create('Missing OnViewportChanged');
+  finally
+    Plot.Free;
+    Events.Free;
+  end;
+end;
+
+{ TextStyle.Rotation is in degrees: at 90 the box of the text is the one of
+  the horizontal text with the sides swapped. }
+procedure CheckTextRotation;
+var
+  Plot: TBGRAPlotter;
+  Shape: TBGRAPlotShape;
+  Flat, Turned: TPoint;
+
+  function TextBox(Degrees: single): TPoint;
+  var
+    B: TBGRABitmap;
+    C: TBGRAPlotCanvas;
+    R: TRect;
+  begin
+    Shape.TextStyle.Rotation := Degrees;
+    B := TBGRABitmap.Create(200, 200);
+    C := TBGRAPlotCanvas.Create;
+    try
+      C.BeginDraw(B, PlotBounds(0, 0, 200, 200), Rect(0, 0, 200, 200));
+      try
+        Shape.Draw(C, 1);
+      finally
+        C.EndDraw;
+      end;
+      R := B.GetImageBounds;
+      Result := Point(R.Right - R.Left, R.Bottom - R.Top);
+    finally
+      C.Free;
+      B.Free;
+    end;
+  end;
+
+begin
+  Plot := TBGRAPlotter.Create(nil);
+  try
+    Shape := Plot.Shapes.AddText(100, 100, 'Rotated text');
+    Shape.TextStyle.Alignment := taCenter;
+    Flat := TextBox(0);
+    Turned := TextBox(90);
+    if (Flat.X < 2 * Flat.Y) or (Abs(Turned.X - Flat.Y) > 4) or
+      (Abs(Turned.Y - Flat.X) > 4) then
+      raise Exception.CreateFmt('Text box %dx%d at 0 degrees, %dx%d at 90',
+        [Flat.X, Flat.Y, Turned.X, Turned.Y]);
+  finally
+    Plot.Free;
+  end;
+end;
+
+{ A failing drawing handler: Paint shows the error and reports it once,
+  exports raise it, and the next successful paint starts again. }
+procedure CheckRenderError;
+var
+  Form: TForm;
+  Plot: TTestPlot;
+  Events: TEvents;
+  Raised: string;
+
+  procedure Paint(const Step: string; ADraws, AErrors: integer);
+  begin
+    try
+      if not Plot.PaintOnce then raise Exception.Create('nothing drawn');
+    except
+      on E: Exception do
+        raise Exception.Create('Paint failed (' + Step + '): ' + E.Message);
+    end;
+    if (Events.Draws <> ADraws) or (Events.Errors <> AErrors) then
+      raise Exception.CreateFmt('%s: %d draws and %d errors, expected %d and %d',
+        [Step, Events.Draws, Events.Errors, ADraws, AErrors]);
+  end;
+
+begin
+  Form := TForm.CreateNew(nil);
+  Events := TEvents.Create;
+  Plot := TTestPlot.Create(nil);
+  try
+    Plot.SetBounds(0, 0, 200, 150);
+    Plot.Parent := Form;
+    Form.HandleNeeded;
+    Plot.HandleNeeded;
+    Plot.OnDrawPlot := @Events.DrawPlot;
+    Plot.OnDrawOverlay := @Events.DrawOverlay;
+    Plot.OnRenderError := @Events.RenderError;
+    Events.FailDraw := True;
+    Paint('first error', 1, 1);
+    if Events.LastError <> 'draw failed' then
+      raise Exception.Create('Original error hidden by: ' + Events.LastError);
+    Paint('repaint', 1, 1); // no new rendering until something changes
+    Plot.InvalidatePlot;
+    Paint('same error', 2, 1);
+    Raised := '';
+    try
+      Plot.RenderToBitmap(200, 150).Free;
+    except
+      on E: Exception do Raised := E.Message;
+    end;
+    if Raised <> 'draw failed' then
+      raise Exception.Create('RenderToBitmap did not raise the original error');
+    Events.FailDraw := False;
+    Plot.InvalidatePlot;
+    Paint('recovered', 4, 1);
+    Events.FailDraw := True;
+    Plot.InvalidatePlot;
+    Paint('error after recovery', 5, 2);
+    Events.FailDraw := False;
+    Events.FailOverlay := True;
+    Plot.InvalidatePlot;
+    Paint('overlay error', 6, 3);
+    Paint('same overlay error', 6, 3);
+    Events.FailOverlay := False;
+    Paint('overlay recovered', 6, 3);
+  finally
+    Plot.Free;
+    Events.Free;
+    Form.Free;
+  end;
+end;
+
+{ An exception in OnShapeClick must not leave a pan active, and a pan needs
+  the left button. }
+procedure CheckClickError;
+var
+  Form: TForm;
+  Plot: TTestPlot;
+  Events: TEvents;
+  P: TBGRAPlotPoint;
+  X, Y: integer;
+  Raised: boolean;
+
+  procedure CheckView(const Step: string);
+  begin
+    if (Plot.Viewport.XMin <> 0) or (Plot.Viewport.XMax <> 8) then
+      raise Exception.Create('Unexpected pan: ' + Step);
+  end;
+
+begin
+  Form := TForm.CreateNew(nil);
+  Events := TEvents.Create;
+  Plot := TTestPlot.Create(nil);
+  try
+    Plot.SetBounds(0, 0, 400, 300);
+    Plot.Parent := Form;
+    Plot.Interaction.LimitToHome := False;
+    Plot.Viewport.SetRanges(PlotBounds(0, 0, 8, 8), PlotBounds(0, 0, 8, 8));
+    Plot.Shapes.AddText(4, 4, 'x');
+    Plot.OnShapeClick := @Events.ShapeClick;
+    P := Plot.GetTransform.WorldToScreen(PlotPoint(4, 4));
+    X := Round(P.X);
+    Y := Round(P.Y);
+    Plot.MouseDown(mbLeft, [ssLeft], X, Y);
+    Plot.MouseMove([], X + 30, Y);
+    CheckView('left button not pressed');
+    Raised := False;
+    try
+      Plot.MouseUp(mbLeft, [], X, Y);
+    except
+      Raised := True;
+    end;
+    if not Raised then raise Exception.Create('OnShapeClick not called');
+    Plot.MouseMove([], X + 30, Y);
+    CheckView('after a click error');
+    Plot.MouseMove([ssLeft], X + 30, Y);
+    CheckView('drag still active after a click error');
+  finally
+    Plot.Free;
+    Events.Free;
+    Form.Free;
+  end;
+end;
+
+procedure CheckPlotMargin;
+var
+  Form: TForm;
+  Plot: TTestPlot;
+  Events: TEvents;
+  Left: double;
+  Rejected: integer;
+  M: longint;
+begin
+  Form := TForm.CreateNew(nil);
+  Events := TEvents.Create;
+  Plot := TTestPlot.Create(nil);
+  try
+    Plot.SetBounds(0, 0, 400, 300);
+    Plot.Parent := Form;
+    Form.HandleNeeded;
+    Plot.HandleNeeded;
+    Plot.OnDrawPlot := @Events.DrawPlot;
+    if GetPropInfo(Plot, 'PlotMargin')^.Default <> Plot.PlotMargin then
+      raise Exception.Create('Wrong default of PlotMargin');
+    Plot.PaintOnce;
+    Left := Plot.GetTransform.PixelRect.Left;
+    Plot.PlotMargin := 20;
+    if Plot.GetTransform.PixelRect.Left <= Left then
+      raise Exception.Create('PlotMargin does not move the plot area');
+    Plot.PaintOnce;
+    if Events.Draws <> 2 then raise Exception.Create('PlotMargin does not redraw the plot');
+    Plot.PlotMargin := 20;
+    Plot.PaintOnce;
+    if Events.Draws <> 2 then raise Exception.Create('Unchanged PlotMargin redraws the plot');
+    Rejected := 0;
+    for M in TIntegerDynArray.Create(-1, 1001) do
+      try
+        Plot.PlotMargin := M;
+      except
+        on EBGRAPlotError do Inc(Rejected);
+      end;
+    if (Rejected <> 2) or (Plot.PlotMargin <> 20) then
+      raise Exception.Create('Invalid PlotMargin accepted');
+  finally
+    Plot.Free;
+    Events.Free;
+    Form.Free;
   end;
 end;
 
@@ -573,6 +930,11 @@ begin
   CheckCircleMarkerStyle;
   CheckSecondarySession;
   CheckArrowHeadDeepZoom;
+  CheckScaleEquality;
+  CheckTextRotation;
+  CheckRenderError;
+  CheckClickError;
+  CheckPlotMargin;
   Plot := TTestPlot.Create(nil);
   try
     CheckAxisValues(Plot);

@@ -171,8 +171,8 @@ end;
 
 operator =(const A, B: TBGRAPlotScale) R: boolean;
 begin
-  R := (A.Kind = B.Kind) and (@A.ForwardFunc = @B.ForwardFunc) and
-    (@A.InverseFunc = @B.InverseFunc);
+  R := (A.Kind = B.Kind) and (Pointer(A.ForwardFunc) = Pointer(B.ForwardFunc)) and
+    (Pointer(A.InverseFunc) = Pointer(B.InverseFunc));
 end;
 
 function PlotCustomScale(AForward, AInverse: TBGRAPlotScaleFunc): TBGRAPlotScale;

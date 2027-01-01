@@ -108,6 +108,8 @@ type
   end;
 
   TBGRAPlotDrawEvent = procedure(Sender: TObject; ACanvas: TBGRAPlotCanvas) of object;
+  { E is valid only during the call. }
+  TBGRAPlotRenderErrorEvent = procedure(Sender: TObject; E: Exception) of object;
   TBGRAPlotCursorEvent = procedure(Sender: TObject; const P: TBGRAPlotPoint) of object;
   TBGRAPlotMouseEvent = procedure(Sender: TObject; const P: TBGRAPlotPoint;
     Shift: TShiftState; InsidePlot: boolean) of object;
@@ -170,6 +172,10 @@ type
     FShapes: TBGRAPlotShapes;
     FCache, FFrame: TBGRABitmap;
     FDirty, FPending, FCrosshair, FInteractive, FHasCursor: boolean;
+    { FCache holds a failed rendering: show FRenderError until InvalidatePlot. }
+    FContentFailed: boolean;
+    FRenderError: string;
+    FOnRenderError: TBGRAPlotRenderErrorEvent;
     FDrag: TBGRAPlotDrag;
     { The capture was lost during FDrag. Win32 reports it just before the
       MouseUp that ends the drag, so the drag ends at the next event: MouseUp
@@ -225,8 +231,11 @@ type
     procedure SetDrawPlot(Value: TBGRAPlotDrawEvent);
     procedure SetDrawOverlay(Value: TBGRAPlotDrawEvent);
     procedure PrepareCanvas(B: TBGRABitmap; AScale: double);
+    procedure AbortDraw;
     procedure RenderContent(B: TBGRABitmap; AScale: double);
     procedure RenderOverlay(B: TBGRABitmap; AScale: double);
+    procedure RenderFrame(S: double);
+    procedure ShowRenderError(S: double);
   protected
     procedure PlotChanged(Sender: TObject);
     procedure Paint; override;
@@ -342,6 +351,11 @@ type
     property ValueTip: TBGRAPlotValueTip read FValueTip write SetValueTip;
     property OnDrawPlot: TBGRAPlotDrawEvent read FOnDrawPlot write SetDrawPlot;
     property OnDrawOverlay: TBGRAPlotDrawEvent read FOnDrawOverlay write SetDrawOverlay;
+    { Painting failed: the control shows the error instead of the plot. Called
+      once until the error changes or a paint succeeds. RenderToBitmap and
+      ExportPNG raise instead. }
+    property OnRenderError: TBGRAPlotRenderErrorEvent
+      read FOnRenderError write FOnRenderError;
     property OnViewportChanged: TNotifyEvent
       read FOnViewportChanged write FOnViewportChanged;
     property OnCursorMove: TBGRAPlotCursorEvent read FOnCursorMove write FOnCursorMove;
@@ -793,18 +807,10 @@ end;
 function SameScaleSetup(A, B: TBGRAPlotView): boolean;
 var
   Axis: TBGRAPlotViewAxis;
-  SA, SB: TBGRAPlotScale;
 begin
   Result := A.Aspect = B.Aspect;
   for Axis := Low(Axis) to High(Axis) do
-  begin
-    SA := A.Scales[Axis];
-    SB := B.Scales[Axis];
-    // Not operator =: it compares the addresses of the fields.
-    Result := Result and (SA.Kind = SB.Kind) and
-      (Pointer(SA.ForwardFunc) = Pointer(SB.ForwardFunc)) and
-      (Pointer(SA.InverseFunc) = Pointer(SB.InverseFunc));
-  end;
+    Result := Result and (A.Scales[Axis] = B.Scales[Axis]);
 end;
 
 procedure TCustomBGRAPlot.ViewChanged(Sender: TObject);
@@ -1227,6 +1233,17 @@ begin
   end;
 end;
 
+{ Ends the canvas session after an exception. A SaveState left open by the
+  failed drawing must not replace the original error. }
+procedure TCustomBGRAPlot.AbortDraw;
+begin
+  try
+    FPlotCanvas.EndDraw;
+  except
+    on EBGRAPlotError do ;
+  end;
+end;
+
 procedure TCustomBGRAPlot.RenderContent(B: TBGRABitmap; AScale: double);
 begin
   FRenderScale := AScale;
@@ -1245,9 +1262,11 @@ begin
     if Assigned(FOnDrawPlot) then FOnDrawPlot(Self, FPlotCanvas);
     if FShapes <> nil then FShapes.DrawLayer(FPlotCanvas, AScale, slForeground);
     DrawForeground(FPlotCanvas);
-  finally
-    FPlotCanvas.EndDraw;
+  except
+    AbortDraw;
+    raise;
   end;
+  FPlotCanvas.EndDraw;
   DrawDecorations(B);
 end;
 
@@ -1262,9 +1281,11 @@ begin
   try
     DrawOverlay(FPlotCanvas);
     if Assigned(FOnDrawOverlay) then FOnDrawOverlay(Self, FPlotCanvas);
-  finally
-    FPlotCanvas.EndDraw;
+  except
+    AbortDraw;
+    raise;
   end;
+  FPlotCanvas.EndDraw;
   if not FHasValue then Exit;
   T := TransformsFor(B.Width, B.Height, AScale)[FValueXAxis, FValueYAxis];
   if not T.ValidPoint(FValuePoint) then Exit;
@@ -1472,9 +1493,28 @@ begin
   if Assigned(FOnShapeClick) then FOnShapeClick(Self, Shape, P);
 end;
 
+procedure TCustomBGRAPlot.ShowRenderError(S: double);
+var
+  R: TRect;
+begin
+  FFrame.SetSize(ClientWidth, ClientHeight);
+  FFrame.Fill(ColorToBGRA(ColorToRGB(Color)));
+  FFrame.FontName := Font.Name;
+  FFrame.FontHeight := Max(1, Round(13 * S));
+  FFrame.FontStyle := [];
+  R := Rect(0, 0, FFrame.Width, FFrame.Height);
+  InflateRect(R, -Round(6 * S), -Round(6 * S));
+  if (R.Right > R.Left) and (R.Bottom > R.Top) then
+    FFrame.TextRect(R, FRenderError, taLeftJustify, BGRAGraphics.tlTop,
+      ColorToBGRA(ColorToRGB(Font.Color)));
+  FFrame.Draw(Canvas, 0, 0, True);
+end;
+
 procedure TCustomBGRAPlot.Paint;
 var
   S: double;
+  Msg: string;
+  IsNew: boolean;
 begin
   if (ClientWidth <= 0) or (ClientHeight <= 0) then Exit;
   S := Font.PixelsPerInch / 96;
@@ -1488,15 +1528,35 @@ begin
     FCache.SetSize(ClientWidth, ClientHeight);
     FDirty := True;
   end;
+  if FContentFailed and not FDirty then
+  begin
+    ShowRenderError(S);
+    Exit;
+  end;
+  { An exception leaving Paint would come back at every repaint. }
+  try
+    RenderFrame(S);
+    FRenderError := '';
+  except
+    on E: Exception do
+    begin
+      Msg := E.ClassName + ': ' + E.Message;
+      IsNew := Msg <> FRenderError;
+      FRenderError := Msg;
+      ShowRenderError(S);
+      if IsNew and Assigned(FOnRenderError) then FOnRenderError(Self, E);
+    end;
+  end;
+end;
+
+procedure TCustomBGRAPlot.RenderFrame(S: double);
+begin
   if FDirty then
   begin
     FDirty := False;
-    try
-      RenderContent(FCache, S);
-    except
-      FDirty := True;
-      raise;
-    end;
+    FContentFailed := True;
+    RenderContent(FCache, S);
+    FContentFailed := False;
   end;
   if FBorderRadius > 0 then
   begin
@@ -1631,7 +1691,8 @@ begin
   if FDrag = pdNone then Exit;
   FDrag := pdNone;
   FDragCaptureLost := False;
-  MouseCapture := False;
+  // Not if another window has taken the capture: this would release it.
+  if MouseCapture then MouseCapture := False;
   InvalidateOverlay;
 end;
 
@@ -1664,6 +1725,9 @@ begin
     FWindowEnd := FPanStart;
     FPanBounds := FView.Bounds;
     FPanTransform := T;
+    { After a capture loss the LCL still records this control as the capture
+      owner and would ignore True: clear the record first. }
+    if not MouseCapture then MouseCapture := False;
     MouseCapture := True;
   end;
 end;
@@ -1678,8 +1742,8 @@ var
 begin
   inherited MouseMove(Shift, X, Y);
   if FDragCaptureLost then CancelDrag;
-  if FDrag = pdWindow then UpdateWindowEnd(X, Y);
-  if FDrag = pdPan then
+  if (FDrag = pdWindow) and (ssLeft in Shift) then UpdateWindowEnd(X, Y);
+  if (FDrag = pdPan) and (ssLeft in Shift) then
   begin
     R := FPanTransform.PixelRect;
     B := ScaledBounds(FPanBounds);
@@ -1729,6 +1793,7 @@ begin
   if (Button = mbLeft) and FClickPending then
   begin
     FClickPending := False;
+    CancelDrag; // before OnShapeClick, which can raise or show a dialog
     if (Abs(X - FClickStart.X) <= 3) and (Abs(Y - FClickStart.Y) <= 3) then
       ClickAt(FClickStart.X, FClickStart.Y);
   end;
