@@ -43,7 +43,8 @@ Source: "audiometer.exe";    DestDir: "{app}";       Flags: ignoreversion
 Source: "ffprobe.exe";       DestDir: "{app}";       Flags: ignoreversion
 Source: "ffmpeg.exe";        DestDir: "{app}";       Flags: ignoreversion
 Source: "LICENSE";           DestDir: "{app}";       Flags: ignoreversion
-Source: "LICENSE.BCPlotter"; DestDir: "{app}";     Flags: ignoreversion
+Source: "BCPlotter.COPYING.LGPL.txt";        DestDir: "{app}"; Flags: ignoreversion
+Source: "BCPlotter.COPYING.modifiedLGPL.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README";            DestDir: "{app}";       Flags: ignoreversion
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 

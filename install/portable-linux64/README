@@ -7,4 +7,5 @@ LICENSE.
 
 It includes BCPlotter (https://github.com/melchiorrecaruso/bcplotter),
 Copyright (C) 2026 Melchiorre Caruso, distributed under the GNU Lesser General
-Public License version 3 with a linking exception: see LICENSE.BCPlotter.
+Public License with the static linking exception (modified LGPL): see
+BCPlotter.COPYING.modifiedLGPL.txt and BCPlotter.COPYING.LGPL.txt.

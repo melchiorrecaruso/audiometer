@@ -74,5 +74,7 @@ described in [tests/regression/README.md](tests/regression/README.md).
 [GNU General Public License v3.0](LICENSE)
 
 AudioMeter includes BCPlotter, Copyright (C) 2026 Melchiorre Caruso, under
-the [GNU LGPL version 3 with a linking exception](packages/bcplotter/LICENSE).
+the modified LGPL, like BGRABitmap and BGRAControls
+([COPYING.modifiedLGPL.txt](packages/bcplotter/COPYING.modifiedLGPL.txt),
+[COPYING.LGPL.txt](packages/bcplotter/COPYING.LGPL.txt)).
 
