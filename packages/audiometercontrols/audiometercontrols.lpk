@@ -3,13 +3,13 @@
   <Package Version="6">
     <Name Value="AudioMeterControls"/>
     <Type Value="RunTime"/>
-    <Description Value="AudioMeter dashboard controls, TBGRAPlotter and shared UI themes."/>
+    <Description Value="AudioMeter dashboard controls and shared UI themes."/>
     <License Value="GPL-3.0-or-later"/>
     <Version Major="0" Minor="1"/>
     <CompilerOptions>
       <Version Value="11"/>
       <SearchPaths>
-        <OtherUnitFiles Value="../../src;plots"/>
+        <OtherUnitFiles Value="../../src"/>
         <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)/$(FPCVer)/runtime"/>
       </SearchPaths>
     </CompilerOptions>
@@ -22,56 +22,12 @@
         <Filename Value="../../src/uitheme.pas"/>
         <UnitName Value="UITheme"/>
       </Item>
-      <Item>
-        <Filename Value="plots/bgraplottypes.pas"/>
-        <UnitName Value="BGRAPlotTypes"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgraplottransform.pas"/>
-        <UnitName Value="BGRAPlotTransform"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgraplotcanvas.pas"/>
-        <UnitName Value="BGRAPlotCanvas"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgraplotcolormap.pas"/>
-        <UnitName Value="BGRAPlotColorMap"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgraplotshapes.pas"/>
-        <UnitName Value="BGRAPlotShapes"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgracustomplot.pas"/>
-        <UnitName Value="BGRACustomPlot"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgraplotaxis.pas"/>
-        <UnitName Value="BGRAPlotAxis"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgraplotgrid.pas"/>
-        <UnitName Value="BGRAPlotGrid"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgraplotmath.pas"/>
-        <UnitName Value="BGRAPlotMath"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgracustomplotter.pas"/>
-        <UnitName Value="BGRACustomPlotter"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgraplotter.pas"/>
-        <UnitName Value="BGRAPlotter"/>
-      </Item>
-      <Item>
-        <Filename Value="plots/bgraplotview.pas"/>
-        <UnitName Value="BGRAPlotView"/>
-      </Item>
     </Files>
     <RequiredPkgs>
+      <Item>
+        <PackageName Value="BGRAPlotterPack"/>
+        <DefaultFilename Value="../bgraplotter/packages/bgraplotterpack.lpk"/>
+      </Item>
       <Item>
         <PackageName Value="BGRABitmapPack"/>
       </Item>

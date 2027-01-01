@@ -1,0 +1,3 @@
+[submodule "packages/bgraplotter"]
+	path = packages/bgraplotter
+	url = ../bgraplotter.git

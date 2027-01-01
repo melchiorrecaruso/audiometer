@@ -8,9 +8,7 @@ unit AudioMeterControls;
 interface
 
 uses
-  DashboardControls, UITheme, BGRAPlotTypes, BGRAPlotTransform, BGRAPlotCanvas,
-  BGRAPlotColorMap, BGRAPlotShapes, BGRACustomPlot, BGRAPlotAxis, BGRAPlotGrid,
-  BGRAPlotMath, BGRACustomPlotter, BGRAPlotter, BGRAPlotView;
+  DashboardControls, UITheme;
 
 implementation
 

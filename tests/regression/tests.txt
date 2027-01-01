@@ -16,8 +16,7 @@ spectrumlong/test_spectrumlong.lpr|console
 boundaries/test_boundaries.lpr|console
 decoder/test_decoder.lpr|ffmpeg
 drawers/test_drawers.lpr|nogui
-plotaxes/test_plot_axes.lpr|widgetset
-plotstreaming/test_plotstreaming.lpr|nogui
+plotlfm/test_plotlfm.lpr|nogui
 workers/test_workers.lpr|nogui
 application/test_application.lpr|widgetset
 ebu/test_ebu.lpr|ebu

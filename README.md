@@ -25,9 +25,10 @@ mono hides the unused right plotter, and multichannel tracks add the necessary
 extra plotters at runtime. `WavePanel` is a plain `TPanel` without scroll bars:
 its height is split evenly among the channel plotters, each with its own axes.
 Waveform cards are separated by a 12-pixel logical vertical gap.
-`TBGRAPlotter` lives in the local `AudioMeterControls` package
-(`packages/audiometercontrols/plots`, built on BGRABitmap and BGRAControls);
-install `AudioMeterControlsDesign` in Lazarus to edit the plotters visually.
+`TBGRAPlotter` is in the [BGRAPlotter](https://github.com/melchiorrecaruso/bgraplotter)
+package, a git submodule in `packages/bgraplotter`, built on BGRABitmap and
+BGRAControls. Install `packages/bgraplotter/packages/bgraplotterdsgn.lpk` and
+`AudioMeterControlsDesign` in Lazarus to edit the forms visually.
 Titles, axes, and interaction options are available in the Object Inspector. Runtime layout is
 managed by `TAudioFrm.LayoutDashboard` and `TAudioFrm.LayoutPlots`, with
 lengths in points (1/72 inch) converted through the form DPI (`TAudioFrm.Pt`);
@@ -51,6 +52,7 @@ measurements are real analysis results, not the mockup's sample values.
 Build with Lazarus and the existing registered packages:
 
 ```sh
+git submodule update --init
 lazbuild --build-mode=Release audiometer.lpi
 ```
 

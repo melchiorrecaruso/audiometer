@@ -80,6 +80,10 @@
         <DefaultFilename Value="packages/audiometercontrols/audiometercontrols.lpk"/>
       </Item>
       <Item>
+        <PackageName Value="BGRAPlotterPack"/>
+        <DefaultFilename Value="packages/bgraplotter/packages/bgraplotterpack.lpk"/>
+      </Item>
+      <Item>
         <PackageName Value="LCLBase"/>
       </Item>
       <Item>

@@ -13,11 +13,11 @@ procedure Register;
 implementation
 
 uses
-  Classes, DashboardControls, BGRAPlotter;
+  Classes, DashboardControls;
 
 procedure Register;
 begin
-  RegisterComponents('AudioMeter', [TDashboardCard, TDashboardButton, TBGRAPlotter]);
+  RegisterComponents('AudioMeter', [TDashboardCard, TDashboardButton]);
 end;
 
 end.

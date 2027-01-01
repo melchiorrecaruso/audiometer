@@ -7,7 +7,8 @@ else a failure. Run them from the repository root:
 instantfpc .github/workflows/regression.pas
 ```
 
-Requirements: Free Pascal, Lazarus with the `lmDSP` (LMath), `BGRABitmapPack`,
+Requirements: the submodules (`git submodule update --init`), Free Pascal,
+Lazarus with the `lmDSP` (LMath), `BGRABitmapPack`,
 `bgracontrols` and `playwavepackage` packages registered, `ffmpeg` and
 `ffprobe`. `--help` lists the options.
 
@@ -27,17 +28,10 @@ fixture is synthetic, but its displayed measurements are computed normally.
 The `drawers` test exercises all renderers in each palette, including waveform
 extent, clipping, compact stereo composition, and the dashboard's chart-cell
 geometry, independently of hardcoded colors.
-The `plotaxes` test checks `TBGRAPlotter` (package `AudioMeterControls`):
-axis ticks at both DPI scales, navigation limits, canvas clipping and markers.
-The `plotstreaming` test freezes the LFM schema of the same control
-(`packages/audiometercontrols/plots/SCHEMA.md`): published properties against
-`schema.inc`, write and read of every property, the plotters of the existing
-LFM files, and a diagram that publishes only its own properties.
-The write and read does not cover the events: only the `OnDrawPlot` of the
-existing files is read and written back. `PopupMenu` is left out, as menus
-cannot be created without a GUI; names and types of both are in the schema.
-`tests/bgraplotter_demo` is an interactive dynamic-range example of the same
-control, not part of the regression run.
+The `plotlfm` test loads the plotters of `src/mainfrm.lfm` and checks that they
+are written back unchanged. The other tests of `TBGRAPlotter`, and an example,
+are in the submodule: run `instantfpc tests/regression/regression.pas` in
+`packages/bgraplotter`.
 
 It checks for `ffmpeg` and `ffprobe` before creating the forms and stops with
 an error if either is missing. On Windows the runner copies both tools
