@@ -3,7 +3,7 @@ program test_plot_axes;
 {$mode objfpc}{$H+}
 
 uses Interfaces, Classes, Forms, Controls, SysUtils, Types, Math, Graphics, BGRABitmap, BGRABitmapTypes,
-  LCLIntf, TypInfo, BGRAPlotter, BGRAPlotTypes, BGRAPlotTransform, BGRAPlotCanvas, BGRAPlotShapes,
+  LCLIntf, InterfaceBase, LCLPlatformDef, TypInfo, BGRAPlotter, BGRAPlotTypes, BGRAPlotTransform, BGRAPlotCanvas, BGRAPlotShapes,
   BGRAPlotAxis, BGRAPlotColorMap;
 
 type
@@ -510,26 +510,30 @@ begin
     CheckHome('pan, release');
 
     { Another window takes the capture: it must keep it when the drag is
-      dropped, and the next drag must capture the mouse again. Only Win32
-      can fail here: on GTK2 the LCL forgets the lost capture by itself. }
-    Reset;
-    Plot.MouseDown(mbLeft, [ssShift, ssLeft], X0, Y0);
-    Plot.MouseMove([ssShift, ssLeft], X1, Y1);
-    LCLIntf.SetCapture(Other.Handle);
-    Plot.CaptureChanged; // Win32 has already sent it
-    Taken := LCLIntf.GetCapture;
-    if (Taken = 0) or Plot.MouseCapture then
-      raise Exception.Create('The other window did not take the capture');
-    Plot.MouseLeave;
-    if LCLIntf.GetCapture <> Taken then
-      raise Exception.Create('Dropping the drag released the capture of another window');
-    Plot.MouseDown(mbLeft, [ssShift, ssLeft], X0, Y0);
-    if not Plot.MouseCapture then
-      raise Exception.Create('Mouse not captured again after a capture loss');
-    Plot.MouseMove([ssShift, ssLeft], X1, Y1);
-    Plot.MouseUp(mbLeft, [ssShift], X1, Y1);
-    CheckZoomed('Box zoom not applied after a capture loss');
-    LCLIntf.ReleaseCapture; // GTK2 keeps a grab taken from another window
+      dropped, and the next drag must capture the mouse again. Only on
+      Win32: the other widgetsets handle a capture between two windows in
+      their own way. }
+    if WidgetSet.LCLPlatform = lpWin32 then
+    begin
+      Reset;
+      Plot.MouseDown(mbLeft, [ssShift, ssLeft], X0, Y0);
+      Plot.MouseMove([ssShift, ssLeft], X1, Y1);
+      LCLIntf.SetCapture(Other.Handle);
+      Plot.CaptureChanged; // Win32 has already sent it
+      Taken := LCLIntf.GetCapture;
+      if (Taken = 0) or Plot.MouseCapture then
+        raise Exception.Create('The other window did not take the capture');
+      Plot.MouseLeave;
+      if LCLIntf.GetCapture <> Taken then
+        raise Exception.Create('Dropping the drag released the capture of another window');
+      Plot.MouseDown(mbLeft, [ssShift, ssLeft], X0, Y0);
+      if not Plot.MouseCapture then
+        raise Exception.Create('Mouse not captured again after a capture loss');
+      Plot.MouseMove([ssShift, ssLeft], X1, Y1);
+      Plot.MouseUp(mbLeft, [ssShift], X1, Y1);
+      CheckZoomed('Box zoom not applied after a capture loss');
+      LCLIntf.ReleaseCapture;
+    end;
   finally
     Plot.Free;
     Other.Free;
@@ -787,8 +791,8 @@ begin
   try
     Plot.SetBounds(0, 0, 200, 150);
     Plot.Parent := Form;
-    Form.HandleNeeded;
-    Plot.HandleNeeded;
+    Form.Show; // GTK3 has no client area before
+    Application.ProcessMessages;
     Plot.OnDrawPlot := @Events.DrawPlot;
     Plot.OnDrawOverlay := @Events.DrawOverlay;
     Plot.OnRenderError := @Events.RenderError;
@@ -857,7 +861,10 @@ begin
   Plot := TTestPlot.Create(nil);
   try
     Plot.SetBounds(0, 0, 400, 300);
+    Form.SetBounds(0, 0, 400, 300);
     Plot.Parent := Form;
+    Form.Show; // GTK3 has no client area before
+    Application.ProcessMessages;
     Plot.Interaction.LimitToHome := False;
     Plot.Viewport.SetRanges(PlotBounds(0, 0, 8, 8), PlotBounds(0, 0, 8, 8));
     Plot.Shapes.AddText(4, 4, 'x');
@@ -917,8 +924,8 @@ begin
   try
     Plot.SetBounds(0, 0, 400, 300);
     Plot.Parent := Form;
-    Form.HandleNeeded;
-    Plot.HandleNeeded;
+    Form.Show; // GTK3 has no client area before
+    Application.ProcessMessages;
     Plot.OnDrawPlot := @Events.DrawPlot;
     if GetPropInfo(Plot, 'PlotMargin')^.Default <> Plot.PlotMargin then
       raise Exception.Create('Wrong default of PlotMargin');
@@ -1018,8 +1025,11 @@ end;
 
 { Ranges that used to have no ticks, only one, or equal ones. }
 procedure CheckTickRanges;
+const
+  LeastDouble: double = 4.9406564584124654e-324;
 var
   Axis: TBGRAPlotAxis;
+  Smallest, Zero: double;
 
   procedure CheckTicks(AMin, AMax: double; const Scale: TBGRAPlotScale;
     Least, Most: integer);
@@ -1062,8 +1072,11 @@ begin
       not SameValue(PlotPow10(-300) / 1e-300, 1, 1e-12) or
       not IsInfinite(PlotPow10(308, 2)) or not IsInfinite(PlotPow10(309)) then
       raise Exception.Create('Wrong power of ten');
-    if (PlotPow10(-324, 5) <> 4.9406564584124654e-324) or
-      not SameValue(PlotPow10(-300, 5) / 5e-300, 1, 1e-12) or (PlotPow10(-400, 5) <> 0) then
+    { Double on both sides: on i386 function results and literals have 80 bits. }
+    Smallest := PlotPow10(-324, 5);
+    Zero := PlotPow10(-400, 5);
+    if (Smallest <> LeastDouble) or
+      not SameValue(PlotPow10(-300, 5) / 5e-300, 1, 1e-12) or (Zero <> 0) then
       raise Exception.Create('Wrong small power of ten');
     { The difference overflows only by rounding. }
     Axis.Ticks.Count := 22;

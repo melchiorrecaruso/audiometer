@@ -317,31 +317,9 @@ type
       ADPI: integer = 96);
     property PlotCanvas: TBGRAPlotCanvas read FPlotCanvas;
     property HasShapes: boolean read StoreShapes;
-  published
-    property Align;
-    property Anchors;
-    property BorderSpacing;
-    property Constraints;
-    property Cursor;
-    property Hint;
-    property ParentShowHint;
-    property Color;
-    property Font;
-    property ParentColor;
-    property ParentFont;
-    property PopupMenu;
-    property ShowHint;
-    property Visible;
-    property Enabled;
-    property OnClick;
-    property OnDblClick;
-    property OnMouseDown;
-    property OnMouseMove;
-    property OnMouseUp;
-    property OnMouseEnter;
-    property OnMouseLeave;
-    property OnMouseWheel;
-    property OnResize;
+  protected
+    { Not published here: each descendant chooses what to publish, or to make
+      public. TBGRAPlotter publishes everything. }
     property Border: TBGRAPlotBorder read FBorder write SetBorder;
     property Interaction: TBGRAPlotInteraction read FInteraction write SetInteraction;
     property Viewport: TBGRAPlotView read FView write SetView;

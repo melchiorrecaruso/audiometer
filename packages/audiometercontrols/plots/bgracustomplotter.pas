@@ -345,7 +345,8 @@ type
       use it. The enabled axis constraints replace the data
       bounds. Call SetHomeView to make it the home view. }
     procedure AutoScale;
-  published
+  protected
+    { See TCustomBGRAPlot: published by the descendants. }
     property PrimaryAxes: TBGRAPlotPrimaryAxes read FPrimaryAxes write SetPrimaryAxes;
     property SecondaryAxes: TBGRAPlotSecondaryAxes read FSecondaryAxes write SetSecondaryAxes;
     property Title: TBGRAPlotTitle read FTitle write SetTitle;

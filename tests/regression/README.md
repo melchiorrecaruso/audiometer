@@ -29,6 +29,13 @@ extent, clipping, compact stereo composition, and the dashboard's chart-cell
 geometry, independently of hardcoded colors.
 The `plotaxes` test checks `TBGRAPlotter` (package `AudioMeterControls`):
 axis ticks at both DPI scales, navigation limits, canvas clipping and markers.
+The `plotstreaming` test freezes the LFM schema of the same control
+(`packages/audiometercontrols/plots/SCHEMA.md`): published properties against
+`schema.inc`, write and read of every property, the plotters of the existing
+LFM files, and a diagram that publishes only its own properties.
+The write and read does not cover the events: only the `OnDrawPlot` of the
+existing files is read and written back. `PopupMenu` is left out, as menus
+cannot be created without a GUI; names and types of both are in the schema.
 `tests/bgraplotter_demo` is an interactive dynamic-range example of the same
 control, not part of the regression run.
 
