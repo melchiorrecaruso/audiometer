@@ -2,7 +2,7 @@ program test_plot_axes;
 
 {$mode objfpc}{$H+}
 
-uses Interfaces, Forms, SysUtils, Types, Graphics, BGRABitmap, BGRABitmapTypes,
+uses Interfaces, Classes, Forms, Controls, SysUtils, Types, Math, Graphics, BGRABitmap, BGRABitmapTypes,
   BGRAPlotter, BGRAPlotTypes, BGRAPlotTransform, BGRAPlotCanvas;
 
 type
@@ -203,6 +203,53 @@ begin
   end;
 end;
 
+{ The arrow direction is sampled near the tip. With a deep zoom that sample
+  maps far outside the renderer range; the arrow must still be drawn.
+  Coincident endpoints have no direction: nothing must be drawn. }
+procedure CheckArrowHeadDeepZoom;
+var
+  B: TBGRABitmap;
+  C: TBGRAPlotCanvas;
+  X, Y: integer;
+begin
+  B := TBGRABitmap.Create(64, 64);
+  C := TBGRAPlotCanvas.Create;
+  try
+    C.Pen.Color := BGRABlack;
+    C.BeginDraw(B, PlotBounds(0, 0, 64, 64), Rect(0, 0, 64, 64));
+    try
+      C.ArrowHead(PlotPoint(50, 32), PlotPoint(10, 32), paTriangle, 12);
+      if B.GetPixel(45, 32).alpha = 0 then raise Exception.Create('Missing arrow behind tip');
+      if B.GetPixel(55, 32).alpha <> 0 then raise Exception.Create('Arrow points backwards');
+    finally
+      C.EndDraw;
+    end;
+    B.FillTransparent;
+    C.BeginDraw(B, PlotBounds(0, 0, 1e-6, 1e-6), Rect(0, 0, 64, 64));
+    try
+      C.ArrowHead(PlotPoint(5e-7, 5e-7), PlotPoint(1000, 1000), paTriangle, 12);
+      if B.GetPixel(36, 28).alpha = 0 then raise Exception.Create('Missing deep zoom arrow');
+    finally
+      C.EndDraw;
+    end;
+    B.FillTransparent;
+    C.BeginDraw(B, PlotBounds(0, 0, 64, 64), Rect(0, 0, 64, 64));
+    try
+      { 32.1 is not exact in single precision. }
+      C.ArrowHead(PlotPoint(32.1, 32), PlotPoint(32.1, 32), paTriangle, 12);
+      for Y := 0 to 63 do
+        for X := 0 to 63 do
+          if B.GetPixel(X, Y).alpha <> 0 then
+            raise Exception.Create('Arrow drawn for coincident endpoints');
+    finally
+      C.EndDraw;
+    end;
+  finally
+    C.Free;
+    B.Free;
+  end;
+end;
+
 procedure CheckSecondarySession;
 var
   B: TBGRABitmap;
@@ -284,17 +331,248 @@ begin
   end;
 end;
 
+{ Shift+drag box zoom. On Win32 the LCL releases the mouse capture before
+  MouseUp and WM_CAPTURECHANGED arrives in between: the zoom must still
+  complete. Losing the capture without a release (Alt+Tab, another window
+  taking the mouse) must instead drop the drag. }
+procedure CheckBoxZoomCapture;
+var
+  Form: TForm;
+  Plot: TTestPlot;
+  T: TBGRAPlotTransform;
+  A, B: TBGRAPlotPoint;
+  X0, Y0, X1, Y1: integer;
+
+  procedure Reset;
+  begin
+    Plot.Viewport.SetRanges(PlotBounds(0, 0, 100, 100), PlotBounds(0, 0, 100, 100));
+    Plot.SetHomeView;
+  end;
+
+  { Capture released by the system: on Win32 SetCaptureControl(nil) sends
+    WM_CAPTURECHANGED synchronously. }
+  procedure LoseCapture;
+  begin
+    Plot.MouseCapture := False;
+    Plot.CaptureChanged;
+  end;
+
+  procedure CheckHome(const Step: string);
+  begin
+    if (Plot.Viewport.XMin <> 0) or (Plot.Viewport.XMax <> 100) or
+      (Plot.Viewport.YMin <> 0) or (Plot.Viewport.YMax <> 100) then
+      raise Exception.Create('View changed after capture loss (' + Step + ')');
+  end;
+
+begin
+  { Capturing the mouse needs a window handle. }
+  Form := TForm.CreateNew(nil);
+  Plot := TTestPlot.Create(nil);
+  try
+    Form.SetBounds(0, 0, 400, 300);
+    Plot.SetBounds(0, 0, 400, 300);
+    Plot.Parent := Form;
+    Reset;
+    T := Plot.GetTransform;
+    X0 := Round(T.PixelRect.Left + (T.PixelRect.Right - T.PixelRect.Left) * 0.25);
+    X1 := Round(T.PixelRect.Left + (T.PixelRect.Right - T.PixelRect.Left) * 0.75);
+    Y0 := Round(T.PixelRect.Top + (T.PixelRect.Bottom - T.PixelRect.Top) * 0.25);
+    Y1 := Round(T.PixelRect.Top + (T.PixelRect.Bottom - T.PixelRect.Top) * 0.75);
+    A := T.ScreenToWorld(PlotPoint(X0, Y0));
+    B := T.ScreenToWorld(PlotPoint(X1, Y1));
+
+    { Win32 sequence: capture released before MouseUp. }
+    Plot.MouseDown(mbLeft, [ssShift, ssLeft], X0, Y0);
+    Plot.MouseMove([ssShift, ssLeft], X1, Y1);
+    LoseCapture;
+    Plot.MouseUp(mbLeft, [ssShift], X1, Y1);
+    if (Abs(Plot.Viewport.XMin - Min(A.X, B.X)) > 1e-6) or
+      (Abs(Plot.Viewport.XMax - Max(A.X, B.X)) > 1e-6) or
+      (Abs(Plot.Viewport.YMin - Min(A.Y, B.Y)) > 1e-6) or
+      (Abs(Plot.Viewport.YMax - Max(A.Y, B.Y)) > 1e-6) then
+      raise Exception.Create('Box zoom cancelled by capture release before MouseUp');
+
+    { Genuine capture loss during a box zoom: no zoom afterwards. }
+    Reset;
+    Plot.MouseDown(mbLeft, [ssShift, ssLeft], X0, Y0);
+    Plot.MouseMove([ssShift, ssLeft], X1, Y1);
+    LoseCapture;
+    CheckHome('box');
+    Plot.MouseMove([ssShift], (X0 + X1) div 2, Y1);
+    CheckHome('box, move');
+    Plot.MouseUp(mbLeft, [ssShift], (X0 + X1) div 2, Y1);
+    CheckHome('box, release');
+
+    { The same, but the mouse leaves the plot before the release. }
+    Plot.MouseDown(mbLeft, [ssShift, ssLeft], X0, Y0);
+    Plot.MouseMove([ssShift, ssLeft], X1, Y1);
+    LoseCapture;
+    Plot.MouseLeave;
+    Plot.MouseUp(mbLeft, [ssShift], X1, Y1);
+    CheckHome('box, leave, release');
+
+    { Genuine capture loss during a pan: later moves do not pan. }
+    Plot.Interaction.LimitToHome := False;
+    Plot.MouseDown(mbLeft, [ssLeft], X0, Y0);
+    LoseCapture;
+    Plot.MouseMove([], X1, Y1);
+    CheckHome('pan, move');
+    Plot.MouseUp(mbLeft, [], X1, Y1);
+    CheckHome('pan, release');
+  finally
+    Plot.Free;
+    Form.Free;
+  end;
+end;
+
+function SqrtFwd(AValue: double): double;
+begin
+  Result := Sqrt(AValue);
+end;
+
+function SqrtInv(AValue: double): double;
+begin
+  Result := AValue * AValue;
+end;
+
+function CbrtFwd(AValue: double): double;
+begin
+  Result := Power(AValue, 1 / 3);
+end;
+
+function CbrtInv(AValue: double): double;
+begin
+  Result := AValue * AValue * AValue;
+end;
+
+{ Changing the scale kind, the aspect or the custom functions of an axis at
+  run time makes the current view the home view: a home including 0 must not
+  break navigation after switching to a log scale. Zoom and pan keep it. }
+procedure CheckHomeAfterScaleChange;
+var
+  Plot: TBGRAPlotter;
+  Rejected: boolean;
+
+  procedure CheckX(const Step: string; XMin, XMax: double);
+  begin
+    if (Abs(Plot.Viewport.XMin - XMin) > 1e-9) or
+      (Abs(Plot.Viewport.XMax - XMax) > 1e-9) then
+      raise Exception.CreateFmt('%s: X view %g..%g, expected %g..%g',
+        [Step, Plot.Viewport.XMin, Plot.Viewport.XMax, XMin, XMax]);
+  end;
+
+  procedure Navigate(const Step: string);
+  begin
+    try
+      Plot.ZoomAt(PlotPoint(Plot.Viewport.XMin * 1.5, 4), 2);
+      Plot.ZoomAt(PlotPoint(Plot.Viewport.XMin * 1.5, 4), 0.1);
+      Plot.PanBy(0.1, 1);
+      Plot.PanBy(-100, -100);
+      Plot.NavigateToBounds(Plot.Viewport.Bounds);
+      Plot.Interaction.LimitToHome := False;
+      Plot.Interaction.LimitToHome := True;
+    except
+      on E: Exception do
+        raise Exception.Create(Step + ': navigation failed: ' + E.Message);
+    end;
+  end;
+
+begin
+  Plot := TBGRAPlotter.Create(nil);
+  try
+    Plot.Viewport.SetRanges(PlotBounds(0, 0, 8, 8), PlotBounds(0, 0, 8, 8));
+    Plot.SetHomeView;
+
+    { A view including 0 is not valid for log10: the view rejects the change
+      and nothing moves. }
+    Rejected := False;
+    try
+      Plot.PrimaryAxes.X.Scale := psLog10;
+    except
+      on EBGRAPlotError do Rejected := True;
+    end;
+    if not Rejected or (Plot.Viewport.ScaleX <> psLinear) then
+      raise Exception.Create('Log scale accepted on a view including 0');
+    Navigate('rejected log');
+    Plot.ResetView;
+    CheckX('rejected log, reset', 0, 8);
+
+    { Home 0..8 linear, current view 1..8: switch X to log10. }
+    Plot.Viewport.SetRanges(PlotBounds(1, 0, 8, 8), PlotBounds(0, 0, 8, 8));
+    Plot.PrimaryAxes.X.Scale := psLog10;
+    Navigate('log');
+    Plot.ResetView;
+    Plot.ZoomAt(PlotPoint(2, 4), 2); // Sqrt(2)..4, half of the home span
+    Plot.PanBy(100, 0);
+    CheckX('log, pan limit', Sqrt(8), 8);
+    Plot.ResetView;
+    if Plot.Viewport.ScaleX <> psLog10 then
+      raise Exception.Create('ResetView reverted the log scale');
+    CheckX('log, reset', 1, 8);
+
+    { Ordinary zoom and pan do not move home. }
+    Plot.ZoomAt(PlotPoint(2, 4), 4);
+    Plot.PanBy(0.1, 0);
+    Plot.ResetView;
+    CheckX('log, reset after zoom', 1, 8);
+
+    { Back to linear: home is the view at the switch. }
+    Plot.ZoomAt(PlotPoint(2, 4), 2);
+    Plot.PrimaryAxes.X.Scale := psLinear;
+    Plot.PanBy(-100, 0);
+    Plot.ResetView;
+    if Plot.Viewport.ScaleX <> psLinear then
+      raise Exception.Create('ResetView reverted the linear scale');
+    CheckX('linear, reset', Sqrt(2), 4);
+    Navigate('linear');
+
+    { Custom functions set after the home view (e.g. after LFM loading). }
+    Plot.Viewport.SetRanges(PlotBounds(0, 0, 8, 8), PlotBounds(0, 0, 8, 8));
+    Plot.SetHomeView;
+    Plot.ZoomAt(PlotPoint(4, 4), 2);
+    Plot.Viewport.SetCustomScale(vaX, @SqrtFwd, @SqrtInv);
+    Navigate('custom');
+    Plot.ResetView;
+    if (Plot.Viewport.ScaleX <> psCustom) or
+      (Pointer(Plot.Viewport.Scales[vaX].ForwardFunc) <> Pointer(@SqrtFwd)) then
+      raise Exception.Create('ResetView lost the custom scale');
+    CheckX('custom, reset', 2, 6);
+
+    { Other custom functions: the kind stays psCustom. }
+    Plot.NavigateToBounds(PlotBounds(3, 3, 5, 5));
+    Plot.Viewport.SetCustomScale(vaX, @CbrtFwd, @CbrtInv);
+    Plot.ZoomAt(PlotPoint(4, 4), 2);
+    Plot.ResetView;
+    if Pointer(Plot.Viewport.Scales[vaX].ForwardFunc) <> Pointer(@CbrtFwd) then
+      raise Exception.Create('ResetView reverted the custom functions');
+    CheckX('custom functions, reset', 3, 5);
+
+    { Aspect (equal aspect needs linear scales). }
+    Plot.PrimaryAxes.X.Scale := psLinear;
+    Plot.Viewport.Aspect := paEqual;
+    Navigate('aspect');
+    Plot.ResetView;
+    if Plot.Viewport.Aspect <> paEqual then
+      raise Exception.Create('ResetView reverted the aspect');
+  finally
+    Plot.Free;
+  end;
+end;
+
 procedure Run;
 var
   Plot: TTestPlot;
   DPI: integer;
 begin
   CheckNavigationDefault;
+  CheckHomeAfterScaleChange;
+  CheckBoxZoomCapture;
   CheckTitleSpacing;
   CheckCanvasRectangles;
   CheckClippedPolygon;
   CheckCircleMarkerStyle;
   CheckSecondarySession;
+  CheckArrowHeadDeepZoom;
   Plot := TTestPlot.Create(nil);
   try
     CheckAxisValues(Plot);

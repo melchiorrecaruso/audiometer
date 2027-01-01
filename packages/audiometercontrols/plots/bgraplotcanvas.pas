@@ -948,7 +948,9 @@ end;
 procedure TBGRAPlotCanvas.ArrowHead(const Tip, From: TBGRAPlotPoint;
   AStyle: TBGRAPlotArrow; ASize: single);
 var
-  Near: TBGRAPlotPoint;
+  Near, P, Q: TBGRAPlotPoint;
+  TipPx: TPointF;
+  DX, DY, L: double;
 begin
   RequireActive;
   if (AStyle = paNone) or not FTransform.ValidPoint(Tip) then Exit;
@@ -957,7 +959,17 @@ begin
     From would not be tangent. }
   Near := PlotPoint(Tip.X + (From.X - Tip.X) * 1e-3, Tip.Y + (From.Y - Tip.Y) * 1e-3);
   if not FTransform.ValidPoint(Near) then Exit;
-  PixelArrowHead(Map(Tip), Map(Near), AStyle, ASize);
+  { Only the direction is needed: Near may map outside the renderer range on a
+    deep zoom, so normalize in double and pass a point 1 px behind the tip.
+    TipPx is rounded to single: its difference from Q is not a direction. }
+  TipPx := Map(Tip);
+  P := FTransform.WorldToScreen(Tip);
+  Q := FTransform.WorldToScreen(Near);
+  DX := P.X - Q.X;
+  DY := P.Y - Q.Y;
+  L := Hypot(DX, DY);
+  if not PlotFinite(L) or (L <= 0) then Exit;
+  PixelArrowHead(TipPx, PointF(TipPx.X - DX / L, TipPx.Y - DY / L), AStyle, ASize);
 end;
 
 procedure TBGRAPlotCanvas.Arc(CX, CY, RX, RY, StartAngle, SweepAngle: double);

@@ -171,6 +171,10 @@ type
     FCache, FFrame: TBGRABitmap;
     FDirty, FPending, FCrosshair, FInteractive, FHasCursor: boolean;
     FDrag: TBGRAPlotDrag;
+    { The capture was lost during FDrag. Win32 reports it just before the
+      MouseUp that ends the drag, so the drag ends at the next event: MouseUp
+      completes it, any other mouse event cancels it. }
+    FDragCaptureLost: boolean;
     FWindowEnd: TBGRAPlotPoint;
     FAllowZoom, FAllowPan, FLimitNavigationToHome: boolean;
     FUpdateCount: integer;
@@ -211,6 +215,8 @@ type
       const ARect: TBGRAPlotPixelRect; AScale: double);
     procedure SetLimitNavigationToHome(Value: boolean);
     function ScaledBounds(const Bounds: TBGRAPlotBounds): TBGRAPlotBounds;
+    { Home bounds in scale space; False if they are not valid there. }
+    function ScaledHome(out Bounds: TBGRAPlotBounds): boolean;
     procedure NavigateTo(XMin, YMin, XSpan, YSpan: double);
     procedure ViewChanged(Sender: TObject);
     procedure SetView(Value: TBGRAPlotView);
@@ -784,10 +790,31 @@ begin
   inherited Destroy;
 end;
 
+function SameScaleSetup(A, B: TBGRAPlotView): boolean;
+var
+  Axis: TBGRAPlotViewAxis;
+  SA, SB: TBGRAPlotScale;
+begin
+  Result := A.Aspect = B.Aspect;
+  for Axis := Low(Axis) to High(Axis) do
+  begin
+    SA := A.Scales[Axis];
+    SB := B.Scales[Axis];
+    // Not operator =: it compares the addresses of the fields.
+    Result := Result and (SA.Kind = SB.Kind) and
+      (Pointer(SA.ForwardFunc) = Pointer(SB.ForwardFunc)) and
+      (Pointer(SA.InverseFunc) = Pointer(SB.InverseFunc));
+  end;
+end;
+
 procedure TCustomBGRAPlot.ViewChanged(Sender: TObject);
 begin
   InvalidatePlot;
   if csLoading in ComponentState then Exit;
+  { A new scale kind, aspect or custom function makes the current view the
+    home view: the old home may be outside the domain of the new scale.
+    Zoom and pan change only the ranges and keep the home view. }
+  if (FHome <> nil) and not SameScaleSetup(FView, FHome) then FHome.Assign(FView);
   if Assigned(FOnViewportChanged) then FOnViewportChanged(Self);
 end;
 
@@ -876,6 +903,19 @@ begin
     PlotScaleForward(Bounds.YMax, FView.Scales[vaY]));
 end;
 
+function TCustomBGRAPlot.ScaledHome(out Bounds: TBGRAPlotBounds): boolean;
+begin
+  try
+    Bounds := ScaledBounds(FHome.Bounds);
+  except
+    on EBGRAPlotError do Exit(False);
+    on EMathError do Exit(False);
+  end;
+  Result := PlotFinite(Bounds.XMin) and PlotFinite(Bounds.XMax) and
+    PlotFinite(Bounds.YMin) and PlotFinite(Bounds.YMax) and
+    (Bounds.XMax > Bounds.XMin) and (Bounds.YMax > Bounds.YMin);
+end;
+
 procedure TCustomBGRAPlot.SecondaryMap(AAxis: TBGRAPlotViewAxis;
   out Offset, Factor: double);
 var
@@ -949,9 +989,9 @@ begin
     raise EBGRAPlotError.Create('Invalid navigation bounds');
   KeepResolvable(XMin, XSpan);
   KeepResolvable(YMin, YSpan);
-  if FLimitNavigationToHome then
+  // A home not valid in the current scales does not limit navigation.
+  if FLimitNavigationToHome and ScaledHome(Home) then
   begin
-    Home := ScaledBounds(FHome.Bounds);
     Constrain(XMin, XSpan, Home.XMin, Home.XMax);
     Constrain(YMin, YSpan, Home.YMin, Home.YMax);
   end;
@@ -1471,7 +1511,7 @@ begin
   else
     FFrame.Assign(FCache);
   RenderOverlay(FFrame, S);
-  if FDrag = pdWindow then
+  if (FDrag = pdWindow) and not FDragCaptureLost then
     FFrame.RectangleWithin(Min(FPanStart.X, FWindowEnd.X),
       Min(FPanStart.Y, FWindowEnd.Y),
       Max(FPanStart.X, FWindowEnd.X), Max(FPanStart.Y, FWindowEnd.Y),
@@ -1550,9 +1590,8 @@ begin
   AY := PlotScaleForward(Anchor.Y, FView.Scales[vaY]);
   DX := B.XMax - B.XMin;
   DY := B.YMax - B.YMin;
-  if FLimitNavigationToHome then
+  if FLimitNavigationToHome and ScaledHome(Home) then
   begin
-    Home := ScaledBounds(FHome.Bounds);
     Factor := Max(Factor, Max(DX / (Home.XMax - Home.XMin), DY /
       (Home.YMax - Home.YMin)));
   end;
@@ -1591,6 +1630,7 @@ procedure TCustomBGRAPlot.CancelDrag;
 begin
   if FDrag = pdNone then Exit;
   FDrag := pdNone;
+  FDragCaptureLost := False;
   MouseCapture := False;
   InvalidateOverlay;
 end;
@@ -1601,6 +1641,7 @@ var
   T: TBGRAPlotTransform;
 begin
   inherited MouseDown(Button, Shift, X, Y);
+  if FDragCaptureLost then CancelDrag;
   T := GetTransform;
   FClickPending := (Button = mbLeft) and not (ssShift in Shift) and
     (X >= T.PixelRect.Left) and (X < T.PixelRect.Right) and
@@ -1636,6 +1677,7 @@ var
   DX, DY, SX, SY: double;
 begin
   inherited MouseMove(Shift, X, Y);
+  if FDragCaptureLost then CancelDrag;
   if FDrag = pdWindow then UpdateWindowEnd(X, Y);
   if FDrag = pdPan then
   begin
@@ -1690,6 +1732,7 @@ begin
     if (Abs(X - FClickStart.X) <= 3) and (Abs(Y - FClickStart.Y) <= 3) then
       ClickAt(FClickStart.X, FClickStart.Y);
   end;
+  if (Button <> mbLeft) and FDragCaptureLost then CancelDrag;
   if Button = mbLeft then
   try
     if FDrag = pdWindow then
@@ -1713,6 +1756,9 @@ end;
 procedure TCustomBGRAPlot.MouseLeave;
 begin
   inherited MouseLeave;
+  { Not sent between the release of the capture and the MouseUp that ends the
+    drag, even outside the control: this is a genuine capture loss. }
+  if FDragCaptureLost then CancelDrag;
   FHasCursor := False;
   InvalidateOverlay;
 end;
@@ -1722,7 +1768,7 @@ begin
   inherited CaptureChanged;
   if not MouseCapture and (FDrag <> pdNone) then
   begin
-    FDrag := pdNone;
+    FDragCaptureLost := True;
     InvalidateOverlay;
   end;
 end;
@@ -1736,6 +1782,7 @@ var
   I: integer;
 begin
   Result := inherited DoMouseWheel(Shift, WheelDelta, MousePos);
+  if FDragCaptureLost then CancelDrag;
   if Result or not FInteractive or not FAllowZoom or (FDrag <> pdNone) or
     (WheelDelta = 0) then Exit;
   P := MousePos;
