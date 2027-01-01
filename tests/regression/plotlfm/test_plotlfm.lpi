@@ -3,7 +3,7 @@
   <ProjectOptions>
     <Version Value="12"/>
     <RequiredPackages Count="2">
-      <Item1><PackageName Value="BGRAPlotterPack"/><DefaultFilename Value="../../../packages/bgraplotter/packages/bgraplotterpack.lpk"/></Item1>
+      <Item1><PackageName Value="BGRAPlotterPack"/><DefaultFilename Value="../../../packages/bgraplotter/packages/bgraplotterpack.lpk" Prefer="True"/></Item1>
       <Item2><PackageName Value="LCL"/></Item2>
     </RequiredPackages>
     <Units Count="1"><Unit0><Filename Value="test_plotlfm.lpr"/><IsPartOfProject Value="True"/></Unit0></Units>

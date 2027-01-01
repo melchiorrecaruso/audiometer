@@ -4,3 +4,10 @@ Dynamic range and loudness analysis of audio files.
 
 ffmpeg.exe and ffprobe.exe are FFmpeg programs, distributed under their own
 license: see https://ffmpeg.org/legal.html.
+
+AudioMeter is distributed under the GNU General Public License version 3: see
+LICENSE.
+
+It includes BGRAPlotter (https://github.com/melchiorrecaruso/bgraplotter),
+Copyright (C) 2026 Melchiorre Caruso, distributed under the GNU Lesser General
+Public License version 3 with a linking exception: see LICENSE.BGRAPlotter.

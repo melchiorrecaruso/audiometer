@@ -53,8 +53,18 @@ Build with Lazarus and the existing registered packages:
 
 ```sh
 git submodule update --init
+lazbuild --add-package-link packages/bgraplotter/packages/bgraplotterpack.lpk packages/bgraplotter/packages/bgraplotterdsgn.lpk
 lazbuild --build-mode=Release audiometer.lpi
 ```
+
+The second command makes Lazarus find the copy of BGRAPlotter in the submodule
+before any other; the regression runner does the same. It changes the configuration
+of Lazarus (use `--pcp=FOLDER` in both commands for another one). The projects
+also ask for the submodule by themselves (`Prefer` in the `.lpi` and `.lpk`
+files), so that a different copy is not used by mistake. To work in the IDE
+run the same command, or open the two packages from
+`packages/bgraplotter/packages`, and install `bgraplotterdsgn.lpk` from there:
+a design package installed from another copy brings in its own runtime package.
 
 The executable is `build/audiometer` (`.exe` on Windows). Run regression tests as
 described in [tests/regression/README.md](tests/regression/README.md).
@@ -62,4 +72,7 @@ described in [tests/regression/README.md](tests/regression/README.md).
 ## LICENSE
 
 [GNU General Public License v3.0](LICENSE)
+
+AudioMeter includes BGRAPlotter, Copyright (C) 2026 Melchiorre Caruso, under
+the [GNU LGPL version 3 with a linking exception](packages/bgraplotter/LICENSE).
 

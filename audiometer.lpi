@@ -81,7 +81,7 @@
       </Item>
       <Item>
         <PackageName Value="BGRAPlotterPack"/>
-        <DefaultFilename Value="packages/bgraplotter/packages/bgraplotterpack.lpk"/>
+        <DefaultFilename Value="packages/bgraplotter/packages/bgraplotterpack.lpk" Prefer="True"/>
       </Item>
       <Item>
         <PackageName Value="LCLBase"/>

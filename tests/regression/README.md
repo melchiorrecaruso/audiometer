@@ -10,7 +10,9 @@ instantfpc .github/workflows/regression.pas
 Requirements: the submodules (`git submodule update --init`), Free Pascal,
 Lazarus with the `lmDSP` (LMath), `BGRABitmapPack`,
 `bgracontrols` and `playwavepackage` packages registered, `ffmpeg` and
-`ffprobe`. `--help` lists the options.
+`ffprobe`. `--help` lists the options. The runner links the packages of
+`packages/bgraplotter` in the Lazarus configuration, before other copies;
+`--pcp=FOLDER` leaves the one of the user alone.
 
 The `widgetset` tests are built and run once per widgetset. On Linux the
 defaults are GTK2, GTK3, Qt5 and Qt6, run on a private Xvfb display
@@ -29,7 +31,8 @@ The `drawers` test exercises all renderers in each palette, including waveform
 extent, clipping, compact stereo composition, and the dashboard's chart-cell
 geometry, independently of hardcoded colors.
 The `plotlfm` test loads the plotters of `src/mainfrm.lfm` and checks that they
-are written back unchanged. The other tests of `TBGRAPlotter`, and an example,
+are written back unchanged, except for `PopupMenu`, which is left out: menus
+cannot be created without a GUI. The other tests of `TBGRAPlotter`, and an example,
 are in the submodule: run `instantfpc tests/regression/regression.pas` in
 `packages/bgraplotter`.
 

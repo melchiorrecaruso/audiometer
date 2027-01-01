@@ -7,6 +7,10 @@
 
     instantfpc .github/workflows/regression.pas [options]
 
+  First it links the BGRAPlotter packages of the submodule in the Lazarus
+  configuration (--pcp, by default the one of the user), so that they come
+  before other copies.
+
   Exit code 0 only when every selected program passed.
 
   Copyright (C) 2026 Melchiorre Caruso <melchiorrecaruso@gmail.com>
@@ -349,6 +353,26 @@ begin
   end;
 end;
 
+// The tests must use the submodule even if another copy of its packages is
+// known to Lazarus.
+procedure LinkPackages;
+const
+  Folder = 'packages/bgraplotter/packages/';
+var
+  Args: array of string;
+begin
+  if not FileExists(Root + '/' + Folder + 'bgraplotterpack.lpk') then
+    raise Exception.Create('packages/bgraplotter is empty: run "git submodule update --init"');
+  if not ForceDirectories(BuildDir) then raise Exception.Create('Cannot create ' + BuildDir);
+  Args := [];
+  if PCP <> '' then Args := ['--pcp=' + PCP];
+  Args := Concat(Args, ['--add-package-link', Folder + 'bgraplotterpack.lpk',
+    Folder + 'bgraplotterdsgn.lpk']);
+  if not RunLogged(LazBuild, Args, [], Root, BuildDir + PathDelim + 'packages.log',
+    BuildTimeout) then
+    raise Exception.Create('Cannot link the packages of packages/bgraplotter');
+end;
+
 procedure RunTest(const ASource: string; AMode: TMode);
 var
   Source, Widgetset: string;
@@ -391,6 +415,7 @@ var
 begin
   try
     ParseOptions;
+    LinkPackages;
     Manifest := TStringList.Create;
     try
       Manifest.LoadFromFile(ManifestFile);
