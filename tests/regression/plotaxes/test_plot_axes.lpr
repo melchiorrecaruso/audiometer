@@ -3,7 +3,8 @@ program test_plot_axes;
 {$mode objfpc}{$H+}
 
 uses Interfaces, Classes, Forms, Controls, SysUtils, Types, Math, Graphics, BGRABitmap, BGRABitmapTypes,
-  LCLIntf, TypInfo, BGRAPlotter, BGRAPlotTypes, BGRAPlotTransform, BGRAPlotCanvas, BGRAPlotShapes;
+  LCLIntf, TypInfo, BGRAPlotter, BGRAPlotTypes, BGRAPlotTransform, BGRAPlotCanvas, BGRAPlotShapes,
+  BGRAPlotAxis, BGRAPlotColorMap;
 
 type
   TTestPlot = class(TBGRAPlotter)
@@ -15,10 +16,11 @@ type
 
   { Event handlers that count their calls and can fail. }
   TEvents = class
-    Views, Draws, Errors: integer;
+    Views, Draws, Overlays, Errors, Clicks, Changes: integer;
     FailDraw, FailOverlay: boolean;
     LastError: string;
     procedure ViewportChanged(Sender: TObject);
+    procedure ShapesChanged(Sender: TObject);
     procedure DrawPlot(Sender: TObject; ACanvas: TBGRAPlotCanvas);
     procedure DrawOverlay(Sender: TObject; ACanvas: TBGRAPlotCanvas);
     procedure RenderError(Sender: TObject; E: Exception);
@@ -31,6 +33,11 @@ begin
   Inc(Views);
 end;
 
+procedure TEvents.ShapesChanged(Sender: TObject);
+begin
+  Inc(Changes);
+end;
+
 procedure TEvents.DrawPlot(Sender: TObject; ACanvas: TBGRAPlotCanvas);
 begin
   Inc(Draws);
@@ -41,6 +48,7 @@ end;
 
 procedure TEvents.DrawOverlay(Sender: TObject; ACanvas: TBGRAPlotCanvas);
 begin
+  Inc(Overlays);
   if FailOverlay then raise Exception.Create('overlay failed');
 end;
 
@@ -53,6 +61,7 @@ end;
 procedure TEvents.ShapeClick(Sender: TObject; AShape: TBGRAPlotShape;
   const P: TBGRAPlotPoint);
 begin
+  Inc(Clicks);
   raise Exception.Create('click failed');
 end;
 
@@ -807,10 +816,16 @@ begin
     Events.FailDraw := False;
     Events.FailOverlay := True;
     Plot.InvalidatePlot;
+    Events.Overlays := 0;
     Paint('overlay error', 6, 3);
     Paint('same overlay error', 6, 3);
     Events.FailOverlay := False;
     Paint('overlay recovered', 6, 3);
+    Events.FailOverlay := True;
+    Paint('overlay error after recovery', 6, 4);
+    { Unlike the content, the overlay is drawn again at every paint. }
+    if Events.Overlays <> 4 then
+      raise Exception.CreateFmt('%d overlay calls, expected 4', [Events.Overlays]);
   finally
     Plot.Free;
     Events.Free;
@@ -827,7 +842,8 @@ var
   Events: TEvents;
   P: TBGRAPlotPoint;
   X, Y: integer;
-  Raised: boolean;
+  Raised: string;
+  Pan: boolean;
 
   procedure CheckView(const Step: string);
   begin
@@ -852,17 +868,33 @@ begin
     Plot.MouseDown(mbLeft, [ssLeft], X, Y);
     Plot.MouseMove([], X + 30, Y);
     CheckView('left button not pressed');
-    Raised := False;
+    Raised := '';
     try
       Plot.MouseUp(mbLeft, [], X, Y);
     except
-      Raised := True;
+      on E: Exception do Raised := E.Message;
     end;
-    if not Raised then raise Exception.Create('OnShapeClick not called');
+    if Raised <> 'click failed' then
+      raise Exception.Create('OnShapeClick error not raised: ' + Raised);
     Plot.MouseMove([], X + 30, Y);
     CheckView('after a click error');
     Plot.MouseMove([ssLeft], X + 30, Y);
     CheckView('drag still active after a click error');
+
+    { A press that lost the capture is not a click any more, even if the
+      button is released where it was pressed. }
+    Events.Clicks := 0;
+    for Pan in boolean do
+    begin
+      Plot.Interaction.AllowPan := Pan;
+      Plot.MouseDown(mbLeft, [ssLeft], X, Y);
+      Plot.MouseCapture := False;
+      Plot.CaptureChanged;
+      Plot.MouseMove([], X + 30, Y);
+      Plot.MouseUp(mbLeft, [], X, Y);
+      if Events.Clicks <> 0 then
+        raise Exception.Create('Click after a capture loss, AllowPan=' + BoolToStr(Pan, True));
+    end;
   finally
     Plot.Free;
     Events.Free;
@@ -916,6 +948,294 @@ begin
   end;
 end;
 
+{ Nearest sampling of a pixel just below the maximum of the matrix, where
+  the cell index rounds to the number of cells. }
+procedure CheckMatrixEdge;
+const
+  Values: array[0..5] of single = (0.2, 0.4, 0.6, 0.8, 0, 0); // 2x2 and a tail
+  Steps: array[0..1] of double = (1, 1e-12); // to the maximum: far, rounding
+var
+  B: TBGRABitmap;
+  C: TBGRAPlotCanvas;
+  Map: TBGRAPlotColorMap;
+  P: TBGRAPlotPoint;
+  DX, DY: double;
+begin
+  B := TBGRABitmap.Create(64, 64);
+  C := TBGRAPlotCanvas.Create;
+  Map := TBGRAPlotColorMap.Create;
+  try
+    Map.Palette := ppGray;
+    C.BeginDraw(B, PlotBounds(0, 0, 1, 1), Rect(0, 0, 64, 64));
+    try
+      P := C.Transform.ScreenToWorld(PlotPoint(20, 20));
+      for DX in Steps do
+        for DY in Steps do
+        begin
+          B.FillTransparent;
+          { The pixel is always in the last cell, 0.8. }
+          C.DrawMatrix(Values, 2, 2, 2, PlotBounds(P.X - 1e6, P.Y - 1e6,
+            P.X + DX, P.Y + DY), Map, 0, 1);
+          if B.GetPixel(20, 20) <> Map.Map(0.8, 0, 1) then
+            raise Exception.CreateFmt('Wrong matrix cell at the edge (%g, %g)', [DX, DY]);
+        end;
+    finally
+      C.EndDraw;
+    end;
+  finally
+    Map.Free;
+    C.Free;
+    B.Free;
+  end;
+end;
+
+const
+  MaxScaleCalls = 20000;
+
+var
+  ScaleCalls: integer = 0;
+
+{ Halt: the search ignores exceptions of the scale and would not stop. }
+procedure CountScaleCall;
+begin
+  Inc(ScaleCalls);
+  if ScaleCalls <= MaxScaleCalls then Exit;
+  WriteLn(StdErr, 'Tick search does not end: too many calls of the scale');
+  Halt(1);
+end;
+
+function TinyFwd(AValue: double): double;
+begin
+  CountScaleCall;
+  Result := AValue * 1e-323;
+end;
+
+function TinyInv(AValue: double): double;
+begin
+  CountScaleCall;
+  Result := AValue / 1e-323;
+end;
+
+{ Ranges that used to have no ticks, only one, or equal ones. }
+procedure CheckTickRanges;
+var
+  Axis: TBGRAPlotAxis;
+
+  procedure CheckTicks(AMin, AMax: double; const Scale: TBGRAPlotScale;
+    Least, Most: integer);
+  var
+    T: TBGRAPlotTicks;
+    I: integer;
+  begin
+    T := Axis.TickValues(AMin, AMax, Scale);
+    if (Length(T) < Least) or (Length(T) > Most) then
+      raise Exception.CreateFmt('%d ticks for %g..%g, expected %d..%d',
+        [Length(T), AMin, AMax, Least, Most]);
+    for I := 0 to High(T) do
+      if not PlotFinite(T[I]) or (T[I] < AMin - Abs(AMin) * 1e-9) or
+        (T[I] / 4 - AMax / 4 > Abs(AMax / 4) * 1e-9) or ((I > 0) and (T[I] <= T[I - 1])) then
+        raise Exception.CreateFmt('Invalid tick %d for %g..%g', [I, AMin, AMax]);
+  end;
+
+begin
+  Axis := TBGRAPlotAxis.Create;
+  try
+    CheckTicks(0.001, 1000, psReciprocal, 3, 7);
+    CheckTicks(1, 100, psReciprocal, 5, 6);
+    CheckTicks(250, 400, psReciprocal, 5, 6);
+    CheckTicks(0, 1e280, psLinear, 3, 7);
+    CheckTicks(-1e308, 1e308, psLinear, 3, 7);
+    CheckTicks(0, 1.7e308, psLinear, 3, 7);
+    { Five units in the last place: a step of 5e291, not of 2e291. }
+    CheckTicks(1.6011500273155980e307, 1.6011500273155992e307, psLinear, 2, 4);
+    { The step is smaller than the distance of two Double values. }
+    CheckTicks(4.0965479899265621e-301, 4.0965479899265637e-301, psLinear, 2, 4);
+    { The scale space is too small to divide. }
+    CheckTicks(0, 1, PlotCustomScale(@TinyFwd, @TinyInv), 0, 7);
+    { Decades where Math.Power overflows on Win64. }
+    CheckTicks(1e250, 1e305, psLog10, 5, 7);
+    CheckTicks(1e300, 1e305, psLog10, 5, 7);
+    CheckTicks(1e304, MaxDouble, psLog10, 4, 7);
+    CheckTicks(1e300, 1e305, psReciprocal, 2, 7);
+    CheckTicks(1e307, MaxDouble, PlotCustomScale(@SqrtFwd, @SqrtInv), 3, 7);
+    if not SameValue(PlotPow10(308) / 1e308, 1, 1e-12) or
+      not SameValue(PlotPow10(-300) / 1e-300, 1, 1e-12) or
+      not IsInfinite(PlotPow10(308, 2)) or not IsInfinite(PlotPow10(309)) then
+      raise Exception.Create('Wrong power of ten');
+    if (PlotPow10(-324, 5) <> 4.9406564584124654e-324) or
+      not SameValue(PlotPow10(-300, 5) / 5e-300, 1, 1e-12) or (PlotPow10(-400, 5) <> 0) then
+      raise Exception.Create('Wrong small power of ten');
+    { The difference overflows only by rounding. }
+    Axis.Ticks.Count := 22;
+    CheckTicks(-2.9937604643020797e292, 1.7976931348623155e308, psLinear, 18, 18);
+    Axis.Ticks.Count := 2;
+    CheckTicks(-1.7e308, 1.7e308, psLinear, 3, 7);
+  finally
+    Axis.Free;
+  end;
+end;
+
+{ The minor grid of a log axis in the last decades of Double. }
+procedure CheckMinorGridDecades;
+var
+  Plot: TTestPlot;
+  B: TBGRABitmap;
+  P: TBGRAPixel;
+  R: TRect;
+  X, Lines: integer;
+begin
+  Plot := TTestPlot.Create(nil);
+  B := nil;
+  try
+    Plot.Viewport.Configure(PlotBounds(1e300, 0, 1e305, 8), paFree, psLog10, psLinear);
+    Plot.PrimaryAxes.X.GridVisible := True;
+    Plot.PrimaryAxes.X.MinorGridVisible := True;
+    Plot.PrimaryAxes.Y.GridVisible := False;
+    Plot.PrimaryAxes.Grid.Color.Assign(clRed);
+    Plot.PrimaryAxes.Grid.MinorColor.Assign(clLime);
+    R := Plot.RasterRect(800, 300, 96);
+    B := Plot.RenderToBitmap(800, 300);
+    Lines := 0;
+    for X := R.Left to R.Right - 1 do
+    begin
+      P := B.GetPixel(X, (R.Top + R.Bottom) div 2);
+      if (P.green > P.red + 60) and (P.green > P.blue + 60) then Inc(Lines);
+    end;
+    { 2..9 of five decades; antialiasing can widen them. }
+    if Lines < 30 then
+      raise Exception.CreateFmt('%d pixels of minor grid, expected at least 30', [Lines]);
+  finally
+    B.Free;
+    Plot.Free;
+  end;
+end;
+
+{ Inverse of the logarithmic scales near the end of the Double range, where
+  Math.Power overflows on Win64 for integer exponents. }
+procedure CheckLargeInverse;
+
+  procedure CheckInverse(const Name: string; const Scale: TBGRAPlotScale;
+    Value, Expected: double);
+  var
+    V: double;
+  begin
+    try
+      V := Scale.Inverse(Value);
+    except
+      on E: Exception do
+        raise Exception.CreateFmt('Inverse %s of %g: %s', [Name, Value, E.Message]);
+    end;
+    if not SameValue(V / Expected, 1, 1e-10) then
+      raise Exception.CreateFmt('Inverse %s of %g is %g', [Name, Value, V]);
+  end;
+
+var
+  Scale: TBGRAPlotScale;
+  Rejected: boolean;
+begin
+  CheckInverse('log10', psLog10, 200, 1e200);
+  CheckInverse('log10', psLog10, 256, 1e256);
+  CheckInverse('log10', psLog10, 301, 1e301);
+  CheckInverse('log10', psLog10, 308, 1e308);
+  CheckInverse('log10', psLog10, 300.5, 3.1622776601683795e300);
+  CheckInverse('dB', psDecibel, 6000, 1e300);
+  CheckInverse('dB power', psDecibelPower, 3000, 1e300);
+  CheckInverse('ln', psLn, 600, 3.7730203009299397e260);
+  CheckInverse('ln', psLn, 709, 8.2184074615549724e307);
+  Scale := psLog10;
+  Rejected := False;
+  try
+    Scale.Inverse(309);
+  except
+    on EBGRAPlotError do Rejected := True;
+  end;
+  if not Rejected then raise Exception.Create('Inverse above the Double range accepted');
+end;
+
+{ Selectable also applies to the search in world coordinates. }
+procedure CheckShapeSelectable;
+var
+  Plot: TBGRAPlotter;
+  Shape: TBGRAPlotShape;
+begin
+  Plot := TBGRAPlotter.Create(nil);
+  try
+    Shape := Plot.Shapes.AddLine(0, 0, 8, 8);
+    if Plot.Shapes.ShapeAt(PlotPoint(4, 4), 0.1) <> Shape then
+      raise Exception.Create('Shape not found');
+    Shape.Selectable := False;
+    if Plot.Shapes.ShapeAt(PlotPoint(4, 4), 0.1) <> nil then
+      raise Exception.Create('ShapeAt found a shape that is not selectable');
+  finally
+    Plot.Free;
+  end;
+end;
+
+{ Setting a font property to its current value still stops following the
+  plot font, which changes the drawing. A change of value and ParentFont is
+  one change. }
+procedure CheckShapeFontChange;
+var
+  Shapes: TBGRAPlotShapes;
+  Shape: TBGRAPlotShape;
+  Events: TEvents;
+
+  procedure CheckCount(const Name: string; Expected: integer);
+  begin
+    if Shape.TextStyle.ParentFont or (Events.Changes <> Expected) then
+      raise Exception.CreateFmt('%d changes notified by %s, expected %d',
+        [Events.Changes, Name, Expected]);
+    Events.Changes := 0;
+  end;
+
+  procedure CheckChange(const Name: string);
+  begin
+    if Shape.TextStyle.ParentFont or (Events.Changes = 0) then
+      raise Exception.Create('No change notified by Font.' + Name);
+    Shape.TextStyle.ParentFont := True;
+    Events.Changes := 0;
+  end;
+
+begin
+  Events := TEvents.Create;
+  Shapes := TBGRAPlotShapes.Create(nil);
+  try
+    Shape := Shapes.AddText(1, 1, 'x');
+    Shapes.OnChange := @Events.ShapesChanged;
+    Shape.TextStyle.Font.Name := Shape.TextStyle.Font.Name;
+    CheckChange('Name');
+    Shape.TextStyle.Font.Style := Shape.TextStyle.Font.Style;
+    CheckChange('Style');
+    Shape.TextStyle.Font.Height := Shape.TextStyle.Font.Height;
+    CheckChange('Height');
+    Shape.TextStyle.Font.Name := 'Other';
+    CheckCount('new Name and ParentFont', 1);
+    Shape.TextStyle.Font.Name := 'Other';
+    CheckCount('same Name', 0);
+    Shape.TextStyle.Font.Name := 'Another';
+    CheckCount('new Name', 1);
+    Shape.TextStyle.ParentFont := True;
+    Events.Changes := 0;
+    Shape.TextStyle.Font.Style := [fsBold];
+    CheckCount('new Style and ParentFont', 1);
+    Shape.TextStyle.Font.Style := [fsBold];
+    CheckCount('same Style', 0);
+    Shape.TextStyle.Font.Style := [];
+    CheckCount('new Style', 1);
+    Shape.TextStyle.ParentFont := True;
+    Events.Changes := 0;
+    Shape.TextStyle.Font.Height := 20;
+    CheckCount('new Height and ParentFont', 1);
+    Shape.TextStyle.Font.Height := 20;
+    CheckCount('same Height', 0);
+    Shape.TextStyle.Font.Height := 21;
+    CheckCount('new Height', 1);
+  finally
+    Shapes.Free;
+    Events.Free;
+  end;
+end;
+
 procedure Run;
 var
   Plot: TTestPlot;
@@ -935,6 +1255,12 @@ begin
   CheckRenderError;
   CheckClickError;
   CheckPlotMargin;
+  CheckMatrixEdge;
+  CheckTickRanges;
+  CheckMinorGridDecades;
+  CheckLargeInverse;
+  CheckShapeSelectable;
+  CheckShapeFontChange;
   Plot := TTestPlot.Create(nil);
   try
     CheckAxisValues(Plot);

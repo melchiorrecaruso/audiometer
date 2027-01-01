@@ -1463,8 +1463,11 @@ begin
       P := FTransform.ScreenToWorld(PlotPoint(X, Y));
       if (P.X < Bounds.XMin) or (P.X >= Bounds.XMax) or (P.Y < Bounds.YMin) or
         (P.Y >= Bounds.YMax) then Continue;
-      Col := Floor((P.X - Bounds.XMin) / (Bounds.XMax - Bounds.XMin) * Columns);
-      Row := Floor((P.Y - Bounds.YMin) / (Bounds.YMax - Bounds.YMin) * Rows);
+      { Just below the maximum the ratio can round to 1. }
+      Col := Min(Columns - 1, Floor((P.X - Bounds.XMin) /
+        (Bounds.XMax - Bounds.XMin) * Columns));
+      Row := Min(Rows - 1, Floor((P.Y - Bounds.YMin) /
+        (Bounds.YMax - Bounds.YMin) * Rows));
       FBitmap.DrawPixel(X, Y, AColorMap.Map(Values[Row * Stride + Col],
         RangeMin, RangeMax),
         dmDrawWithTransparency);

@@ -610,7 +610,6 @@ end;
 
 procedure TBGRAPlotShapeFont.SetName(const V: string);
 begin
-  FShape.FTextUsePlotFont := False;
   FShape.SetTextFontName(V);
 end;
 
@@ -622,7 +621,6 @@ end;
 procedure TBGRAPlotShapeFont.SetHeight(V: single);
 begin
   FShape.SetMetric(4, V);
-  FShape.SetTextUsePlotFont(False);
 end;
 
 function TBGRAPlotShapeFont.GetStyle: TFontStyles;
@@ -632,7 +630,6 @@ end;
 
 procedure TBGRAPlotShapeFont.SetStyle(V: TFontStyles);
 begin
-  FShape.FTextUsePlotFont := False;
   FShape.SetTextFontStyle(V);
 end;
 
@@ -884,8 +881,9 @@ begin
     ((Value <= 0) or (Value > 10000))) or ((AIndex = 12) and
     ((Value < 0) or (Value > 10000))) then
     raise EBGRAPlotError.Create('Invalid shape style dimension');
-  if FMetrics[AIndex] = Value then Exit;
+  if (FMetrics[AIndex] = Value) and not ((AIndex = 4) and FTextUsePlotFont) then Exit;
   FMetrics[AIndex] := Value;
+  if AIndex = 4 then FTextUsePlotFont := False; // font height
   Changed(False);
 end;
 
@@ -905,15 +903,17 @@ end;
 
 procedure TBGRAPlotShape.SetTextFontName(const Value: string);
 begin
-  if FTextFontName = Value then Exit;
+  if (FTextFontName = Value) and not FTextUsePlotFont then Exit;
   FTextFontName := Value;
+  FTextUsePlotFont := False;
   Changed(False);
 end;
 
 procedure TBGRAPlotShape.SetTextFontStyle(Value: TFontStyles);
 begin
-  if FTextFontStyle = Value then Exit;
+  if (FTextFontStyle = Value) and not FTextUsePlotFont then Exit;
   FTextFontStyle := Value;
+  FTextUsePlotFont := False;
   Changed(False);
 end;
 
@@ -1305,7 +1305,7 @@ var
   NX, NY: double;
 begin
   Result := False;
-  if not FVisible or not PlotPointFinite(P) or not PlotFinite(Tolerance) or
+  if not FVisible or not FSelectable or not PlotPointFinite(P) or not PlotFinite(Tolerance) or
     (Tolerance < 0) then Exit;
   V := FVertices.Points;
   if Length(V) = 0 then Exit;

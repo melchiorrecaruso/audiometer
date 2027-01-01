@@ -358,7 +358,7 @@ type
 
 implementation
 
-uses Math, BGRAPlotTransform;
+uses SysUtils, Math, BGRAPlotTransform;
 
 function PlotHAlign(A: TBCAlignment): TAlignment;
 begin
@@ -1019,12 +1019,13 @@ begin
   FPlotColor.Free;
   FTitle.Free;
   FLegend.Free;
-  FSecondaryAxes.Free;
+  { nil is checked by FontChanged and CalculatePlotRect. }
+  FreeAndNil(FSecondaryAxes);
   FPrimaryAxes.Free;
-  FAxisX2.Free;
-  FAxisY2.Free;
-  FAxisY.Free;
-  FAxisX.Free;
+  FreeAndNil(FAxisX2);
+  FreeAndNil(FAxisY2);
+  FreeAndNil(FAxisY);
+  FreeAndNil(FAxisX);
   inherited Destroy;
 end;
 
@@ -1685,7 +1686,7 @@ var
       if Log10(AMax) - Log10(AMin) > 6 then Exit; // avoid an unreadable dense grid
       for Decade := Floor(Log10(AMin)) to Floor(Log10(AMax)) do
       begin
-        Base := Power(10, Decade);
+        Base := PlotPow10(Decade);
         if Base <= 0 then Continue;
         for J := 2 to 9 do if Base <= AMax / J then
           begin

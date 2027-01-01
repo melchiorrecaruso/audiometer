@@ -429,6 +429,12 @@ begin
   Result := (V > 0) and SameValue(Frac(Abs(V) * 10), 0, 1e-9);
 end;
 
+{ B - A is above the Double range. }
+function SpanOverflows(A, B: double): boolean;
+begin
+  Result := (A < 0) and (B > 0) and (B >= MaxDouble + A);
+end;
+
 { Ticks of a logarithmic axis at the mantissas M of each decade, e.g.
   1, 2, 5, 10, 20, 50. }
 function LogMantissaTicks(AMin, AMax: double; const M: array of integer): TBGRAPlotTicks;
@@ -441,8 +447,8 @@ begin
   for Decade := Floor(Log10(AMin)) to Floor(Log10(AMax)) do
     for I := 0 to High(M) do
     begin
-      V := M[I] * Power(10, Decade);
-      if (V < AMin * (1 - 1e-10)) or (V > AMax * (1 + 1e-10)) then Continue;
+      V := PlotPow10(Decade, M[I]);
+      if (V < AMin * (1 - 1e-10)) or (V / (1 + 1e-10) > AMax) then Continue;
       SetLength(Result, N + 1);
       Result[N] := V;
       Inc(N);
@@ -474,7 +480,7 @@ begin
     for I := 0 to High(S) do
     try
       Result[N] := Scale.Inverse(S[I]);
-      Inc(N);
+      if (N = 0) or (Result[N] > Result[N - 1]) then Inc(N);
     except
       on E: EBGRAPlotError do ;
     end;
@@ -496,26 +502,84 @@ begin
   First := Ceil(Log10(AMin) / Step) * Step;
   N := Max(0, Min(100, Floor((Log10(AMax) - First) / Step + 1e-8) + 1));
   SetLength(Result, N);
-  for I := 0 to N - 1 do Result[I] := Power(10, First + I * Step);
+  for I := 0 to N - 1 do Result[I] := PlotPow10(Round(First + I * Step));
 end;
 
 function TBGRAPlotAxis.AdaptiveTicks(AMin, AMax: double;
   const Scale: TBGRAPlotScale): TBGRAPlotTicks;
 const
   Mantissas: array[0..2] of integer = (5, 2, 1);
+  MaxCandidates = 5001;
 var
-  S0, S1, Gap, Step, V, SV, Local: double;
-  Pos: array of double; // screen (scale space) positions of Result
+  S0, S1, Gap, Step, Lo, Hi: double;
+  Pos, Old: array of double; // screen (scale space) positions of Result
   Decade, M, I, N: integer;
-  J, J0, J1: int64;
-  Spaced: boolean;
+  J0, J1, K0, K1: int64;
+  Searched: boolean;
+
+  { Adds the readable ones of the multiples First..Last of Step. }
+  procedure AddTicks(First, Last: int64);
+  var
+    J: int64; // while: a for loop cannot use int64 on 32-bit targets
+    V, SV, Local: double;
+    At: integer;
+    Spaced: boolean;
+  begin
+    J := First - 1;
+    while J < Last do
+    begin
+      Inc(J);
+      V := J * Step;
+      if not Scale.Valid(V) then Continue;
+      try
+        SV := Scale.Forward(V);
+      except
+        on E: EBGRAPlotError do Continue;
+      end;
+      Spaced := True;
+      for At := 0 to N - 1 do
+        if Abs(Pos[At] - SV) < Gap then
+        begin
+          Spaced := False;
+          Break;
+        end;
+      if not Spaced then Continue;
+      try
+        Local := Scale.Inverse(Min(S1, SV + Gap / 2)) -
+          Scale.Inverse(Max(S0, SV - Gap / 2));
+      except
+        on E: EBGRAPlotError do Continue;
+      end;
+      { The power of ten of V caps the requirement: 100 stays a good
+        tick even where the scale is very compressed. }
+      if V <> 0 then Local := Min(Local, PlotPow10(Floor(Log10(Abs(V))), 2));
+      if Step < Local / 2 then Continue;
+      { Insert in increasing order. }
+      SetLength(Result, N + 1);
+      SetLength(Pos, N + 1);
+      At := N;
+      while (At > 0) and (Pos[At - 1] > SV) do
+      begin
+        Result[At] := Result[At - 1];
+        Pos[At] := Pos[At - 1];
+        Dec(At);
+      end;
+      Result[At] := V;
+      Pos[At] := SV;
+      Inc(N);
+    end;
+  end;
+
 begin
   Result := nil;
   Pos := nil;
   S0 := Scale.Forward(AMin);
   S1 := Scale.Forward(AMax);
+  if SpanOverflows(S0, S1) then Exit;
   { Minimum distance between ticks on the screen. }
   Gap := (S1 - S0) / (FTicks.Count + 1);
+  { Without it every multiple would be accepted. }
+  if not PlotFinite(Gap) or (Gap <= 0) then Exit;
   N := 0;
   { Roundest values first (multiples of 1000, 500, 200, 100, 50...): each
     is kept if no chosen tick is closer than Gap on the screen, and if its
@@ -525,52 +589,38 @@ begin
   repeat
     for M in Mantissas do
     begin
-      Step := M * Power(10, Decade - 1);
+      Step := PlotPow10(Decade - 1, M);
+      if not PlotFinite(Step) then Continue;
       if (Abs(AMin / Step) > 9e15) or (Abs(AMax / Step) > 9e15) then Exit;
       J0 := Ceil64(AMin / Step - 1e-9);
       J1 := Floor64(AMax / Step + 1e-9);
-      if J1 - J0 > 5000 then Exit; // finer steps cannot add readable ticks
-      for J := J0 to J1 do
+      if J1 - J0 < MaxCandidates then
       begin
-        V := J * Step;
-        if not Scale.Valid(V) then Continue;
-        try
-          SV := Scale.Forward(V);
-        except
-          on E: EBGRAPlotError do Continue;
-        end;
-        Spaced := True;
-        for I := 0 to N - 1 do
-          if Abs(Pos[I] - SV) < Gap then
-          begin
-            Spaced := False;
-            Break;
-          end;
-        if not Spaced then Continue;
-        try
-          Local := Scale.Inverse(Min(S1, SV + Gap / 2)) -
-            Scale.Inverse(Max(S0, SV - Gap / 2));
-        except
-          on E: EBGRAPlotError do Continue;
-        end;
-        { The power of ten of V caps the requirement: 100 stays a good
-          tick even where the scale is very compressed. }
-        if V <> 0 then Local := Min(Local, 2 * Power(10, Floor(Log10(Abs(V)))));
-        if Step < Local / 2 then Continue;
-        { Insert in increasing order. }
-        SetLength(Result, N + 1);
-        SetLength(Pos, N + 1);
-        I := N;
-        while (I > 0) and (Pos[I - 1] > SV) do
-        begin
-          Result[I] := Result[I - 1];
-          Pos[I] := Pos[I - 1];
-          Dec(I);
-        end;
-        Result[I] := V;
-        Pos[I] := SV;
-        Inc(N);
+        AddTicks(J0, J1);
+        Continue;
       end;
+      { Too many multiples: only those in the parts of the screen still
+        without ticks, which can be a small part of the data range. }
+      Searched := False;
+      Old := Copy(Pos);
+      for I := 0 to Length(Old) do
+      begin
+        Lo := S0;
+        Hi := S1;
+        if I > 0 then Lo := Old[I - 1] + Gap;
+        if I < Length(Old) then Hi := Old[I] - Gap;
+        if Hi < Lo then Continue;
+        try
+          K0 := Max(J0, Ceil64(Scale.Inverse(Lo) / Step) - 1);
+          K1 := Min(J1, Floor64(Scale.Inverse(Hi) / Step) + 1);
+        except
+          on E: EBGRAPlotError do Continue;
+        end;
+        if K1 - K0 >= MaxCandidates then Continue;
+        AddTicks(K0, K1);
+        Searched := True;
+      end;
+      if not Searched then Exit; // finer steps cannot add readable ticks
     end;
     Dec(Decade);
   until Decade < -320;
@@ -580,13 +630,23 @@ function TBGRAPlotAxis.NiceTicks(AMin, AMax: double;
   UseInterval: boolean): TBGRAPlotTicks;
 var
   Raw, Base, Step, Fraction, First, V: double;
-  I, N: integer;
+  FirstMultiple: int64;
+  I, N, Count: integer;
+
+  { (B - A) / D. Dividing first loses the digits of close values. }
+  function Span(A, B, D: double): double;
+  begin
+    if SpanOverflows(A, B) then Result := B / D - A / D
+    else
+      Result := (B - A) / D;
+  end;
+
 begin
   Result := nil;
   if not (PlotFinite(AMin) and PlotFinite(AMax)) or (AMax <= AMin) then Exit;
-  Raw := (AMax - AMin) / FTicks.Count;
+  Raw := Min(Span(AMin, AMax, FTicks.Count), 5e307); // the step stays finite
   if (Raw <= 0) or not PlotFinite(Raw) then Exit;
-  Base := Power(10, Floor(Log10(Raw)));
+  Base := PlotPow10(Floor(Log10(Raw)));
   Fraction := Raw / Base;
   if Fraction <= 1 then Step := Base
   else if Fraction <= 2 then Step := 2 * Base
@@ -610,17 +670,26 @@ begin
   { Bound allocation and avoid integer overflow for tiny user intervals. }
   if not PlotFinite(AMin / Step) or not PlotFinite(AMax / Step) or
     (Abs(AMin / Step) > 9e15) or (Abs(AMax / Step) > 9e15) then Exit;
-  First := Ceil64(AMin / Step - 1e-10) * Step;
-  Raw := (AMax - First) / Step;
+  FirstMultiple := Ceil64(AMin / Step - 1e-10);
+  if (Step > 1) and (Abs(FirstMultiple) > MaxDouble / Step) then Exit;
+  First := FirstMultiple * Step;
+  Raw := Span(First, AMax, Step);
   if not PlotFinite(Raw) or (Raw > 999) then Exit;
-  N := Min(1000, Max(0, Floor(Raw + 1e-8) + 1));
-  SetLength(Result, N);
-  for I := 0 to N - 1 do
+  Count := Min(1000, Max(0, Floor(Raw + 1e-8) + 1));
+  SetLength(Result, Count);
+  N := 0;
+  for I := 0 to Count - 1 do
   begin
-    V := First + I * Step;
+    if SpanOverflows(First, AMax) then V := (FirstMultiple + I) * Step
+    else
+      V := First + I * Step;
     if Abs(V) < Step * 1e-10 then V := 0;
-    Result[I] := V;
+    { Steps below the resolution of Double give equal values. }
+    if (N > 0) and (V <= Result[N - 1]) then Continue;
+    Result[N] := V;
+    Inc(N);
   end;
+  SetLength(Result, N);
 end;
 
 function TBGRAPlotAxis.LabelText(Value: double; const Scale: TBGRAPlotScale): string;

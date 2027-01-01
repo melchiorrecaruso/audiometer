@@ -107,6 +107,9 @@ function PlotSegment(const A, B: TBGRAPlotPoint): TBGRAPlotSegment;
 function PlotCircle(CX, CY, Radius: double): TBGRAPlotCircle;
 function PlotEllipse(CX, CY, RX, RY: double): TBGRAPlotEllipse;
 function PlotFinite(AValue: double): boolean;
+{ AMantissa * 10^N, with AMantissa >= 1; Infinity above the Double range. It
+  never raises: on Win64 Math.Power(10, N) overflows from N = 256. }
+function PlotPow10(N: integer; AMantissa: double = 1): double;
 function PlotPointFinite(const P: TBGRAPlotPoint): boolean;
 function PlotScaleForward(Value: double; const Scale: TBGRAPlotScale): double;
 function PlotScaleInverse(Value: double; const Scale: TBGRAPlotScale): double;
@@ -157,6 +160,20 @@ begin
   Result := not (IsNan(AValue) or IsInfinite(AValue));
 end;
 
+function PlotPow10(N: integer; AMantissa: double): double;
+begin
+  if N > 308 then Exit(Infinity);
+  { The mantissa first: 10^N alone can underflow to 0. }
+  if N < -200 then Exit(Power(10, N + 200) * AMantissa * Power(10, -200));
+  { Power squares the base once more than needed. }
+  if N > 200 then Result := Power(10, 200) * Power(10, N - 200)
+  else
+    Result := Power(10, N);
+  if Result > MaxDouble / AMantissa then Result := Infinity
+  else
+    Result := Result * AMantissa;
+end;
+
 function PlotPointFinite(const P: TBGRAPlotPoint): boolean;
 begin
   Result := PlotFinite(P.X) and PlotFinite(P.Y);
@@ -192,7 +209,12 @@ begin
     raise EBGRAPlotError.Create('Inverse scale is outside Double range');
 
   try
-    Result := Power(Base, V);
+    { Power squares the base once more than needed for an integer V, which on
+      Win64 overflows with valid results from about 1e222. }
+    if (Frac(V) = 0) and (V * Log10(Base) > 200) then
+      Result := Power(Base, V / 2) * Power(Base, V / 2)
+    else
+      Result := Power(Base, V);
   except
     on E: EMathError do raise EBGRAPlotError.Create(
         'Inverse scale is not representable');

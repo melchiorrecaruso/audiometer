@@ -177,7 +177,7 @@ type
     FRenderError: string;
     FOnRenderError: TBGRAPlotRenderErrorEvent;
     FDrag: TBGRAPlotDrag;
-    { The capture was lost during FDrag. Win32 reports it just before the
+    { The capture was lost during FDrag or a click. Win32 reports it just before the
       MouseUp that ends the drag, so the drag ends at the next event: MouseUp
       completes it, any other mouse event cancels it. }
     FDragCaptureLost: boolean;
@@ -349,11 +349,15 @@ type
     property OnShapeClick: TBGRAPlotShapeClickEvent
       read FOnShapeClick write FOnShapeClick;
     property ValueTip: TBGRAPlotValueTip read FValueTip write SetValueTip;
+    { OnDrawPlot and OnDrawOverlay run while painting: they must not call
+      InvalidatePlot, which would repaint forever, and should not raise (see
+      OnRenderError). }
     property OnDrawPlot: TBGRAPlotDrawEvent read FOnDrawPlot write SetDrawPlot;
     property OnDrawOverlay: TBGRAPlotDrawEvent read FOnDrawOverlay write SetDrawOverlay;
     { Painting failed: the control shows the error instead of the plot. Called
       once until the error changes or a paint succeeds. RenderToBitmap and
-      ExportPNG raise instead. }
+      ExportPNG raise instead. The handler also runs while painting: it must
+      not raise nor call InvalidatePlot. }
     property OnRenderError: TBGRAPlotRenderErrorEvent
       read FOnRenderError write FOnRenderError;
     property OnViewportChanged: TNotifyEvent
@@ -792,14 +796,14 @@ end;
 
 destructor TCustomBGRAPlot.Destroy;
 begin
-  FShapes.Free;
-  FValueTip.Free;
+  FreeAndNil(FShapes);
+  FreeAndNil(FValueTip);
   FInteraction.Free;
   FBorder.Free;
   FPlotCanvas.Free;
   FFrame.Free;
   FCache.Free;
-  FHome.Free;
+  FreeAndNil(FHome);
   FView.Free;
   inherited Destroy;
 end;
@@ -1688,9 +1692,10 @@ end;
 
 procedure TCustomBGRAPlot.CancelDrag;
 begin
+  FClickPending := False;
+  FDragCaptureLost := False;
   if FDrag = pdNone then Exit;
   FDrag := pdNone;
-  FDragCaptureLost := False;
   // Not if another window has taken the capture: this would release it.
   if MouseCapture then MouseCapture := False;
   InvalidateOverlay;
@@ -1831,7 +1836,7 @@ end;
 procedure TCustomBGRAPlot.CaptureChanged;
 begin
   inherited CaptureChanged;
-  if not MouseCapture and (FDrag <> pdNone) then
+  if not MouseCapture and ((FDrag <> pdNone) or FClickPending) then
   begin
     FDragCaptureLost := True;
     InvalidateOverlay;
