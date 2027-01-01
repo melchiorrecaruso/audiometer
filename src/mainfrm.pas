@@ -26,7 +26,7 @@ interface
 uses
   Classes, sysutils, uPlaySound, forms, controls, graphics, dialogs, Buttons,
   stdctrls, extctrls, comctrls, Menus, bufstream, AudioTrack, TrackAnalyzer, Decoder, bclistbox,
-  BCFluentProgressRing, BGRAPlotter, BGRAPlotCanvas, TrackPlots,
+  BCFluentProgressRing, BCPlotter, BCPlotCanvas, TrackPlots,
   drawers, Common, LCLType, Interfaces, BaseGraphics, BaseFrm, UITheme,
   DashboardControls;
 
@@ -57,8 +57,8 @@ type
     TabsPanel: TPanel;
     AllTab: TSpeedButton;
     WavePanel: TPanel;
-    WavePlot: TBGRAPlotter;
-    WaveRightPlot: TBGRAPlotter;
+    WavePlot: TBCPlotter;
+    WaveRightPlot: TBCPlotter;
     WaveTab: TSpeedButton;
     RangeTab: TSpeedButton;
     LoudnessTab: TSpeedButton;
@@ -108,10 +108,10 @@ type
     TPMPanel: TPanel;
     ScreenPanel: TPanel;
     PlaySound: TPlaySound;
-    RangePlot: TBGRAPlotter;
-    LoudnessPlot: TBGRAPlotter;
-    SpectrumPlot: TBGRAPlotter;
-    SpectrogramPlot: TBGRAPlotter;
+    RangePlot: TBCPlotter;
+    LoudnessPlot: TBCPlotter;
+    SpectrumPlot: TBCPlotter;
+    SpectrogramPlot: TBCPlotter;
     DRLabel: TLabel;
     DRValue: TLabel;
     DRPanel: TPanel;
@@ -138,7 +138,7 @@ type
     procedure ScreenTimerTimer(Sender: TObject);
     procedure ShowAlltemClick(Sender: TObject);
     procedure StopBtnClick(Sender: TObject);
-    procedure DrawPlot(Sender: TObject; ACanvas: TBGRAPlotCanvas);
+    procedure DrawPlot(Sender: TObject; ACanvas: TBCPlotCanvas);
     procedure PlotResize(Sender: TObject);
   private
     ThemeItems: array[TThemeKind] of TMenuItem;
@@ -149,8 +149,8 @@ type
     Buffer: TReadBufStream;
     Stream: TFileStream;
     PlotData: TTrackPlots;
-    Plots: array[TScreenDrawerMode] of TBGRAPlotter;
-    WavePlots: array of TBGRAPlotter;
+    Plots: array[TScreenDrawerMode] of TBCPlotter;
+    WavePlots: array of TBCPlotter;
 
     // A batch analyzes TrackList in order, one track at a time: non-WAV files
     // are first decoded to SessionTempFile by WaveDecoder, then AudioAnalyzer
@@ -236,7 +236,7 @@ implementation
 {$R *.lfm}
 
 uses
-  Math, FileUtil, LazFileUtils, LazUTF8, BGRAPlotTypes, ReportFrm, TrackReport;
+  Math, FileUtil, LazFileUtils, LazUTF8, BCPlotTypes, ReportFrm, TrackReport;
 
 // Metrics
 
@@ -1160,11 +1160,11 @@ end;
 { Fewer ticks on small plots, so that their labels never overlap. }
 procedure TAudioFrm.PlotResize(Sender: TObject);
 var
-  Plot: TBGRAPlotter;
-  Area: TBGRAPlotPixelRect;
+  Plot: TBCPlotter;
+  Area: TBCPlotPixelRect;
   TextHeight: Integer;
 begin
-  Plot := Sender as TBGRAPlotter;
+  Plot := Sender as TBCPlotter;
   if (Plot.Width <= 1) or (Plot.Height <= 1) then Exit;
   Area := Plot.GetTransform.PixelRect;
   TextHeight := Pt(PlotFontSize * 1.25);
@@ -1188,7 +1188,7 @@ begin
   SetLength(WavePlots, Count);
   while I < Count do
   begin
-    WavePlots[I] := TBGRAPlotter.Create(Self);
+    WavePlots[I] := TBCPlotter.Create(Self);
     WavePlots[I].Name := 'WaveChannelPlot' + IntToStr(I + 1);
     WavePlots[I].Parent := WavePanel;
     WavePlots[I].PopupMenu := Popup;
@@ -1422,7 +1422,7 @@ begin
   TrackFileName.Caption := DisplayTitle;
 end;
 
-procedure TAudioFrm.DrawPlot(Sender: TObject; ACanvas: TBGRAPlotCanvas);
+procedure TAudioFrm.DrawPlot(Sender: TObject; ACanvas: TBCPlotCanvas);
 var
   Kind: TScreenDrawerMode;
   I: Integer;

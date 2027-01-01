@@ -25,8 +25,8 @@
     </Files>
     <RequiredPkgs>
       <Item>
-        <PackageName Value="BGRAPlotterPack"/>
-        <DefaultFilename Value="../bgraplotter/packages/bgraplotterpack.lpk" Prefer="True"/>
+        <PackageName Value="BCPlotterPack"/>
+        <DefaultFilename Value="../bcplotter/packages/bcplotterpack.lpk" Prefer="True"/>
       </Item>
       <Item>
         <PackageName Value="BGRABitmapPack"/>

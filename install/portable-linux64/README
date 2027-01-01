@@ -5,6 +5,6 @@ Dynamic range and loudness analysis of audio files.
 AudioMeter is distributed under the GNU General Public License version 3: see
 LICENSE.
 
-It includes BGRAPlotter (https://github.com/melchiorrecaruso/bgraplotter),
+It includes BCPlotter (https://github.com/melchiorrecaruso/bcplotter),
 Copyright (C) 2026 Melchiorre Caruso, distributed under the GNU Lesser General
-Public License version 3 with a linking exception: see LICENSE.BGRAPlotter.
+Public License version 3 with a linking exception: see LICENSE.BCPlotter.

@@ -21,8 +21,8 @@
         <DefaultFilename Value="../../../packages/audiometercontrols/audiometercontrols.lpk"/>
       </Item>
       <Item>
-        <PackageName Value="BGRAPlotterPack"/>
-        <DefaultFilename Value="../../../packages/bgraplotter/packages/bgraplotterpack.lpk" Prefer="True"/>
+        <PackageName Value="BCPlotterPack"/>
+        <DefaultFilename Value="../../../packages/bcplotter/packages/bcplotterpack.lpk" Prefer="True"/>
       </Item>
       <Item><PackageName Value="BGRABitmapPack"/></Item>
       <Item><PackageName Value="lmDSP"/></Item>

@@ -7,7 +7,7 @@ program Test_application;
 uses
   CMem, {$ifdef unix}cthreads,{$endif}
   Interfaces, InterfaceBase, Forms, Controls, Classes, SysUtils, Math, IniFiles,
-  Graphics, BGRABitmap, BGRAPlotter, BGRACustomPlotter, BGRAPlotTypes,
+  Graphics, BGRABitmap, BCPlotter, BCCustomPlotter, BCPlotTypes,
   Common, AudioTrack, Decoder, MainFrm, ReportFrm, UITheme;
 
 procedure Require(B: Boolean; const Msg: string);
@@ -134,7 +134,7 @@ begin
     AudioFrm.SpectrogramItem.Checked, 'All restores the five-chart dashboard');
 end;
 
-procedure CheckPlotStyle(Plot: TBGRAPlotter);
+procedure CheckPlotStyle(Plot: TBCPlotter);
 begin
   Require(Plot.Border.Radius = 10, 'rounded plot corners: ' + Plot.Name);
   Require((Plot.PrimaryAxes.X.Title.Orientation = pcoHorizontal) and
@@ -152,7 +152,7 @@ end;
 procedure CheckWaveChannels(Expected: Integer);
 var
   I, Count, PreviousBottom: Integer;
-  Plot: TBGRAPlotter;
+  Plot: TBCPlotter;
   Name: string;
   Image: TBGRABitmap;
 begin
@@ -160,7 +160,7 @@ begin
   Pump(500);
   Count := 0;
   for I := 0 to AudioFrm.WavePanel.ControlCount - 1 do
-    if (AudioFrm.WavePanel.Controls[I] is TBGRAPlotter) and
+    if (AudioFrm.WavePanel.Controls[I] is TBCPlotter) and
       AudioFrm.WavePanel.Controls[I].Visible then Inc(Count);
   Require(Count = Expected, 'one visible waveform plotter per channel');
   PreviousBottom := 0;
@@ -171,7 +171,7 @@ begin
       1: Name := 'WaveRightPlot';
       else Name := 'WaveChannelPlot' + IntToStr(I + 1);
     end;
-    Plot := TBGRAPlotter(AudioFrm.FindComponent(Name));
+    Plot := TBCPlotter(AudioFrm.FindComponent(Name));
     Require(Assigned(Plot), 'channel plot exists: ' + Name);
     CheckPlotStyle(Plot);
     Require((Plot.Viewport.YMin = -1) and (Plot.Viewport.YMax = 1),
@@ -195,8 +195,8 @@ end;
 
 procedure CheckPlotters;
 var
-  Plot: TBGRAPlotter;
-  Plots: array[0..5] of TBGRAPlotter;
+  Plot: TBCPlotter;
+  Plots: array[0..5] of TBCPlotter;
   I: Integer;
   XMax: Double;
   Image: TBGRABitmap;

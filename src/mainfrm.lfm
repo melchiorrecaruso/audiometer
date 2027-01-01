@@ -504,7 +504,7 @@ object AudioFrm: TAudioFrm
     ClientWidth = 1108
     ParentBackground = False
     TabOrder = 6
-    object RangePlot: TBGRAPlotter
+    object RangePlot: TBCPlotter
       Left = 558
       Height = 240
       Top = 0
@@ -560,7 +560,7 @@ object AudioFrm: TAudioFrm
       PlotColor.Color = '#000000FF'
       PlotColor.KindName = scDefault
     end
-    object LoudnessPlot: TBGRAPlotter
+    object LoudnessPlot: TBCPlotter
       Left = 837
       Height = 240
       Top = 0
@@ -616,7 +616,7 @@ object AudioFrm: TAudioFrm
       PlotColor.Color = '#000000FF'
       PlotColor.KindName = scDefault
     end
-    object SpectrumPlot: TBGRAPlotter
+    object SpectrumPlot: TBCPlotter
       Left = 0
       Height = 246
       Top = 248
@@ -672,7 +672,7 @@ object AudioFrm: TAudioFrm
       PlotColor.Color = '#000000FF'
       PlotColor.KindName = scDefault
     end
-    object SpectrogramPlot: TBGRAPlotter
+    object SpectrogramPlot: TBCPlotter
       Left = 558
       Height = 246
       Top = 248
@@ -738,7 +738,7 @@ object AudioFrm: TAudioFrm
       ClientWidth = 550
       ParentBackground = False
       TabOrder = 4
-      object WavePlot: TBGRAPlotter
+      object WavePlot: TBCPlotter
         Left = 0
         Height = 114
         Top = 0
@@ -790,7 +790,7 @@ object AudioFrm: TAudioFrm
         PlotColor.Color = '#000000FF'
         PlotColor.KindName = scDefault
       end
-      object WaveRightPlot: TBGRAPlotter
+      object WaveRightPlot: TBCPlotter
         Left = 0
         Height = 114
         Top = 126

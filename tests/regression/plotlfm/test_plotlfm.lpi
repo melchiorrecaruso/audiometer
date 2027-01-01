@@ -3,7 +3,7 @@
   <ProjectOptions>
     <Version Value="12"/>
     <RequiredPackages Count="2">
-      <Item1><PackageName Value="BGRAPlotterPack"/><DefaultFilename Value="../../../packages/bgraplotter/packages/bgraplotterpack.lpk" Prefer="True"/></Item1>
+      <Item1><PackageName Value="BCPlotterPack"/><DefaultFilename Value="../../../packages/bcplotter/packages/bcplotterpack.lpk" Prefer="True"/></Item1>
       <Item2><PackageName Value="LCL"/></Item2>
     </RequiredPackages>
     <Units Count="1"><Unit0><Filename Value="test_plotlfm.lpr"/><IsPartOfProject Value="True"/></Unit0></Units>
@@ -11,6 +11,6 @@
   <CompilerOptions>
     <Version Value="11"/>
     <Target><Filename Value="test_plotlfm"/></Target>
-    <SearchPaths><OtherUnitFiles Value="../../../packages/bgraplotter/tests/regression/plotstreaming"/><UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)"/></SearchPaths>
+    <SearchPaths><OtherUnitFiles Value="../../../packages/bcplotter/tests/regression/plotstreaming"/><UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)"/></SearchPaths>
   </CompilerOptions>
 </CONFIG>

@@ -17,7 +17,7 @@ waveform above a 2×2 grid: dynamic range, loudness, spectrum, and spectrogram.
 Individual tabs expand one chart to the available viewport. Resizing reflows
 the dashboard instead of cropping a previous layout.
 
-Charts use design-time **TBGRAPlotter** controls in `src/mainfrm.lfm`:
+Charts use design-time **TBCPlotter** controls in `src/mainfrm.lfm`:
 `WavePlot`, `WaveRightPlot`, `RangePlot`, `LoudnessPlot`, `SpectrumPlot`, and
 `SpectrogramPlot`. Waveforms have **one separate plotter per audio channel**,
 with amplitude axes from -1 to +1. The stereo pair is editable in the designer;
@@ -25,9 +25,9 @@ mono hides the unused right plotter, and multichannel tracks add the necessary
 extra plotters at runtime. `WavePanel` is a plain `TPanel` without scroll bars:
 its height is split evenly among the channel plotters, each with its own axes.
 Waveform cards are separated by a 12-pixel logical vertical gap.
-`TBGRAPlotter` is in the [BGRAPlotter](https://github.com/melchiorrecaruso/bgraplotter)
-package, a git submodule in `packages/bgraplotter`, built on BGRABitmap and
-BGRAControls. Install `packages/bgraplotter/packages/bgraplotterdsgn.lpk` and
+`TBCPlotter` is in the [BCPlotter](https://github.com/melchiorrecaruso/bcplotter)
+package, a git submodule in `packages/bcplotter`, built on BGRABitmap and
+BGRAControls. Install `packages/bcplotter/packages/bcplotterdsgn.lpk` and
 `AudioMeterControlsDesign` in Lazarus to edit the forms visually.
 Titles, axes, and interaction options are available in the Object Inspector. Runtime layout is
 managed by `TAudioFrm.LayoutDashboard` and `TAudioFrm.LayoutPlots`, with
@@ -53,17 +53,17 @@ Build with Lazarus and the existing registered packages:
 
 ```sh
 git submodule update --init
-lazbuild --add-package-link packages/bgraplotter/packages/bgraplotterpack.lpk packages/bgraplotter/packages/bgraplotterdsgn.lpk
+lazbuild --add-package-link packages/bcplotter/packages/bcplotterpack.lpk packages/bcplotter/packages/bcplotterdsgn.lpk
 lazbuild --build-mode=Release audiometer.lpi
 ```
 
-The second command makes Lazarus find the copy of BGRAPlotter in the submodule
+The second command makes Lazarus find the copy of BCPlotter in the submodule
 before any other; the regression runner does the same. It changes the configuration
 of Lazarus (use `--pcp=FOLDER` in both commands for another one). The projects
 also ask for the submodule by themselves (`Prefer` in the `.lpi` and `.lpk`
 files), so that a different copy is not used by mistake. To work in the IDE
 run the same command, or open the two packages from
-`packages/bgraplotter/packages`, and install `bgraplotterdsgn.lpk` from there:
+`packages/bcplotter/packages`, and install `bcplotterdsgn.lpk` from there:
 a design package installed from another copy brings in its own runtime package.
 
 The executable is `build/audiometer` (`.exe` on Windows). Run regression tests as
@@ -73,6 +73,6 @@ described in [tests/regression/README.md](tests/regression/README.md).
 
 [GNU General Public License v3.0](LICENSE)
 
-AudioMeter includes BGRAPlotter, Copyright (C) 2026 Melchiorre Caruso, under
-the [GNU LGPL version 3 with a linking exception](packages/bgraplotter/LICENSE).
+AudioMeter includes BCPlotter, Copyright (C) 2026 Melchiorre Caruso, under
+the [GNU LGPL version 3 with a linking exception](packages/bcplotter/LICENSE).
 

@@ -7,7 +7,7 @@
 
     instantfpc .github/workflows/regression.pas [options]
 
-  First it links the BGRAPlotter packages of the submodule in the Lazarus
+  First it links the BCPlotter packages of the submodule in the Lazarus
   configuration (--pcp, by default the one of the user), so that they come
   before other copies.
 
@@ -357,20 +357,20 @@ end;
 // known to Lazarus.
 procedure LinkPackages;
 const
-  Folder = 'packages/bgraplotter/packages/';
+  Folder = 'packages/bcplotter/packages/';
 var
   Args: array of string;
 begin
-  if not FileExists(Root + '/' + Folder + 'bgraplotterpack.lpk') then
-    raise Exception.Create('packages/bgraplotter is empty: run "git submodule update --init"');
+  if not FileExists(Root + '/' + Folder + 'bcplotterpack.lpk') then
+    raise Exception.Create('packages/bcplotter is empty: run "git submodule update --init"');
   if not ForceDirectories(BuildDir) then raise Exception.Create('Cannot create ' + BuildDir);
   Args := [];
   if PCP <> '' then Args := ['--pcp=' + PCP];
-  Args := Concat(Args, ['--add-package-link', Folder + 'bgraplotterpack.lpk',
-    Folder + 'bgraplotterdsgn.lpk']);
+  Args := Concat(Args, ['--add-package-link', Folder + 'bcplotterpack.lpk',
+    Folder + 'bcplotterdsgn.lpk']);
   if not RunLogged(LazBuild, Args, [], Root, BuildDir + PathDelim + 'packages.log',
     BuildTimeout) then
-    raise Exception.Create('Cannot link the packages of packages/bgraplotter');
+    raise Exception.Create('Cannot link the packages of packages/bcplotter');
 end;
 
 procedure RunTest(const ASource: string; AMode: TMode);

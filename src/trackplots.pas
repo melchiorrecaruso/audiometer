@@ -1,4 +1,4 @@
-{ Audio analysis snapshots and rendering for the design-time BGRA plotters.
+{ Audio analysis snapshots and rendering for the design-time plotters.
   Distributed under the GNU General Public License, version 3 or later.
   See LICENSE for details. }
 unit TrackPlots;
@@ -7,8 +7,8 @@ unit TrackPlots;
 
 interface
 
-uses AudioTrack, Common, Drawers, BGRAPlotter, BGRAPlotCanvas,
-  BGRAPlotTypes, BGRAPlotColorMap;
+uses AudioTrack, Common, Drawers, BCPlotter, BCPlotCanvas,
+  BCPlotTypes, BCPlotColorMap;
 
 const
   { Outer margin of the plotters and radii, in pixels at 96 DPI. }
@@ -27,26 +27,26 @@ type
     FMatrix: array of single;
     FRows, FColumns, FChannels: Integer;
     FDuration, FNyquist, FFloor: Double;
-    FColorMap: TBGRAPlotColorMap;
+    FColorMap: TBCPlotColorMap;
   public
     constructor Create;
     destructor Destroy; override;
     procedure Load(Track: TTrack);
-    procedure Configure(Plot: TBGRAPlotter; Mode: TScreenDrawerMode;
+    procedure Configure(Plot: TBCPlotter; Mode: TScreenDrawerMode;
       AChannel: Integer = 0);
-    procedure Draw(Canvas: TBGRAPlotCanvas; Mode: TScreenDrawerMode;
+    procedure Draw(Canvas: TBCPlotCanvas; Mode: TScreenDrawerMode;
       AChannel: Integer = 0);
     property ChannelCount: Integer read FChannels;
   end;
 
 implementation
 
-uses Classes, Graphics, Math, BGRABitmapTypes, BCColors, BGRACustomPlotter, UITheme;
+uses Classes, Graphics, Math, BGRABitmapTypes, BCColors, BCCustomPlotter, UITheme;
 
 constructor TTrackPlots.Create;
 begin
   inherited Create;
-  FColorMap := TBGRAPlotColorMap.Create;
+  FColorMap := TBCPlotColorMap.Create;
   FColorMap.SetColors([BGRA(0,0,4), BGRA(44,17,95), BGRA(114,31,129),
     BGRA(183,55,121), BGRA(241,96,93), BGRA(254,175,120), BGRA(252,253,191)]);
   Load(nil);
@@ -140,9 +140,9 @@ begin
   end;
 end;
 
-procedure TTrackPlots.Configure(Plot: TBGRAPlotter; Mode: TScreenDrawerMode;
+procedure TTrackPlots.Configure(Plot: TBCPlotter; Mode: TScreenDrawerMode;
   AChannel: Integer);
-var B: TBGRAPlotBounds;
+var B: TBCPlotBounds;
 begin
   Plot.BeginUpdate;
   try
@@ -204,7 +204,7 @@ begin
   end;
 end;
 
-procedure TTrackPlots.Draw(Canvas: TBGRAPlotCanvas; Mode: TScreenDrawerMode;
+procedure TTrackPlots.Draw(Canvas: TBCPlotCanvas; Mode: TScreenDrawerMode;
   AChannel: Integer);
   procedure Curve(const Values: TDoubleVector; Step, Start: Double;
     Color: TBGRAPixel);
