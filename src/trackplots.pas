@@ -10,6 +10,13 @@ interface
 uses AudioTrack, Common, Drawers, BGRAPlotter, BGRAPlotCanvas,
   BGRAPlotTypes, BGRAPlotColorMap;
 
+const
+  { Outer margin of the plotters and radii, in pixels at 96 DPI. }
+  PlotBorderSize = 4;
+  PlotBorderRadius = 8;
+  { Text size of titles, ticks and units, in points. }
+  PlotFontSize = 8;
+
 type
   { Independent snapshots: painting never reads a track being analyzed or freed. }
   TTrackPlots = class
@@ -141,10 +148,15 @@ begin
   try
     Plot.Color := Theme.Surface;
     Plot.PlotColor.Value := Theme.Surface;
-    Plot.Border.Radius := 10;
+    Plot.Border.Radius := PlotBorderRadius;
+    { Compact frame: the plotter scales these 96-DPI sizes and the point-sized
+      font with the screen DPI. }
+    Plot.Border.Size := PlotBorderSize;
+    Plot.Font.Size := PlotFontSize;
     Plot.PrimaryAxes.X.Title.Text := '';
     Plot.PrimaryAxes.X.Title.Orientation := pcoHorizontal;
     Plot.PrimaryAxes.X.Title.Alignment := taRightJustify;
+    { Units on the tick label row: no row of their own below the axis. }
     Plot.PrimaryAxes.Y.Title.Text := '';
     Plot.PrimaryAxes.Y.Title.Orientation := pcoVertical;
     Plot.PrimaryAxes.Y.Title.Alignment := tlTop;

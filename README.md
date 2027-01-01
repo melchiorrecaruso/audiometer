@@ -29,7 +29,9 @@ Waveform cards are separated by a 12-pixel logical vertical gap.
 (`packages/audiometercontrols/plots`, built on BGRABitmap and BGRAControls);
 install `AudioMeterControlsDesign` in Lazarus to edit the plotters visually.
 Titles, axes, and interaction options are available in the Object Inspector. Runtime layout is
-managed by `TAudioFrm.LayoutPlots`; measured data is supplied by
+managed by `TAudioFrm.LayoutDashboard` and `TAudioFrm.LayoutPlots`, with
+lengths in points (1/72 inch) converted through the form DPI (`TAudioFrm.Pt`);
+small plots use fewer ticks and show X units beside the tick labels; measured data is supplied by
 `src/trackplots.pas` through `OnDrawPlot`, not by TAChart or a virtual screen.
 The plotters provide native zoom/pan and home-view reset. Corners have a
 10-pixel logical radius; axis captions show units only, with Y units vertical

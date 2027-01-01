@@ -1,14 +1,14 @@
 object AudioFrm: TAudioFrm
-  Left = 1094
-  Height = 877
-  Top = 189
+  Left = 100
+  Height = 725
+  Top = 173
   Width = 1140
   Caption = 'AudioMeter'
-  ClientHeight = 877
+  ClientHeight = 725
   ClientWidth = 1140
   Color = clBlack
-  Constraints.MinHeight = 700
-  Constraints.MinWidth = 960
+  Constraints.MinHeight = 540
+  Constraints.MinWidth = 800
   DoubleBuffered = True
   Font.Height = -13
   Font.Name = 'DejaVu Sans'
@@ -109,16 +109,16 @@ object AudioFrm: TAudioFrm
     TabOrder = 0
     object DRLabel: TLabel
       Left = 12
-      Height = 14
+      Height = 16
       Top = 10
-      Width = 93
+      Width = 96
       Caption = 'DYNAMIC RANGE'
       Font.Height = -11
       ParentFont = False
     end
     object DRValue: TLabel
       Left = 12
-      Height = 44
+      Height = 50
       Top = 30
       Width = 32
       Caption = '--'
@@ -146,16 +146,16 @@ object AudioFrm: TAudioFrm
     TabOrder = 1
     object IntegratedLoudnessLabel: TLabel
       Left = 12
-      Height = 14
+      Height = 16
       Top = 10
-      Width = 69
+      Width = 73
       Caption = 'INTEGRATED'
       Font.Height = -11
       ParentFont = False
     end
     object IntegratedLoudnessValue: TLabel
       Left = 12
-      Height = 44
+      Height = 50
       Top = 30
       Width = 16
       Caption = '-'
@@ -183,16 +183,16 @@ object AudioFrm: TAudioFrm
     TabOrder = 2
     object RangeLoudnessLabel: TLabel
       Left = 12
-      Height = 14
+      Height = 16
       Top = 10
-      Width = 100
+      Width = 105
       Caption = 'LOUDNESS RANGE'
       Font.Height = -11
       ParentFont = False
     end
     object RangeLoudnessValue: TLabel
       Left = 12
-      Height = 44
+      Height = 50
       Top = 30
       Width = 16
       Caption = '-'
@@ -220,16 +220,16 @@ object AudioFrm: TAudioFrm
     TabOrder = 3
     object PeakToLoudnessRatioLabel: TLabel
       Left = 12
-      Height = 14
+      Height = 16
       Top = 10
-      Width = 98
+      Width = 101
       Caption = 'PEAK / LOUDNESS'
       Font.Height = -11
       ParentFont = False
     end
     object PeakToLoudnessRatioValue: TLabel
       Left = 12
-      Height = 44
+      Height = 50
       Top = 30
       Width = 16
       Caption = '-'
@@ -257,16 +257,16 @@ object AudioFrm: TAudioFrm
     TabOrder = 4
     object ChannelHeader: TLabel
       Left = 0
-      Height = 14
+      Height = 16
       Top = 0
-      Width = 53
+      Width = 56
       Caption = 'CHANNEL'
       Font.Height = -11
       ParentFont = False
     end
     object PLLabel: TLabel
       Left = 0
-      Height = 14
+      Height = 16
       Top = 0
       Width = 26
       Caption = 'Peak'
@@ -275,45 +275,45 @@ object AudioFrm: TAudioFrm
     end
     object TruePeakLabel: TLabel
       Left = 0
-      Height = 14
+      Height = 16
       Top = 0
-      Width = 52
+      Width = 53
       Caption = 'True peak'
       Font.Height = -11
       ParentFont = False
     end
     object RMSLabel: TLabel
       Left = 0
-      Height = 14
+      Height = 16
       Top = 0
-      Width = 24
+      Width = 25
       Caption = 'RMS'
       Font.Height = -11
       ParentFont = False
     end
     object CRESTLabel: TLabel
       Left = 0
-      Height = 14
+      Height = 16
       Top = 0
-      Width = 28
+      Width = 29
       Caption = 'Crest'
       Font.Height = -11
       ParentFont = False
     end
     object MomentaryLoudnessLabel: TLabel
       Left = 0
-      Height = 14
+      Height = 16
       Top = 0
-      Width = 59
+      Width = 63
       Caption = 'Momentary'
       Font.Height = -11
       ParentFont = False
     end
     object ShortTermLoudnessLabel: TLabel
       Left = 0
-      Height = 14
+      Height = 16
       Top = 0
-      Width = 56
+      Width = 60
       Caption = 'Short-term'
       Font.Height = -11
       ParentFont = False
@@ -846,9 +846,9 @@ object AudioFrm: TAudioFrm
   end
   object StatusLabel: TLabel
     Left = 16
-    Height = 14
+    Height = 16
     Top = 822
-    Width = 33
+    Width = 34
     Caption = 'Ready'
     Font.Height = -11
     ParentFont = False

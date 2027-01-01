@@ -29,13 +29,25 @@ implementation
 
 uses UITheme, BGRABitmap, BGRABitmapTypes;
 
+{ Corner radius given in points (1/72 inch), in device pixels. }
+function Radius(AControl: TControl; APoints: Single): Single;
+var
+  PPI: Integer;
+begin
+  PPI := AControl.Font.PixelsPerInch;
+  if PPI <= 0 then PPI := 96;
+  Result := APoints * PPI / 72;
+end;
+
 procedure TDashboardCard.Paint;
 var
   B: TBGRABitmap;
+  R: Single;
 begin
+  R := Radius(Self, 5);
   B := TBGRABitmap.Create(Width, Height, Theme.Background);
   try
-    B.RoundRectAntialias(0, 0, Width, Height, 7, 7,
+    B.RoundRectAntialias(0, 0, Width, Height, R, R,
       Theme.Surface, 0, Theme.Surface);
     B.Draw(Canvas, 0, 0, True);
   finally
@@ -72,7 +84,7 @@ begin
   B := TBGRABitmap.Create(Width, Height, Theme.Background);
   try
     B.RoundRectAntialias(0.5, 0.5, Width - 0.5, Height - 0.5,
-      5, 5, BorderColor, 1, FillColor);
+      Radius(Self, 4), Radius(Self, 4), BorderColor, 1, FillColor);
     B.Draw(Canvas, 0, 0, True);
   finally
     B.Free;

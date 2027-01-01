@@ -139,6 +139,7 @@ type
     procedure ShowAlltemClick(Sender: TObject);
     procedure StopBtnClick(Sender: TObject);
     procedure DrawPlot(Sender: TObject; ACanvas: TBGRAPlotCanvas);
+    procedure PlotResize(Sender: TObject);
   private
     ThemeItems: array[TThemeKind] of TMenuItem;
     RequestedTheme: TThemeKind;
@@ -218,6 +219,11 @@ type
     procedure AnalyzeFiles(const AFiles: array of string; const AReportFile: string);
     function BatchActive: boolean;
     function WorkersActive: boolean;
+    // Layout lengths are expressed in typographic points (1/72 inch) and
+    // converted to device pixels with the form's DPI.
+    function Pt(APoints: Single): Integer;
+    // Spacing between dashboard charts, in device pixels.
+    function DashboardGap: Integer;
     property Tracks: TTrackList read TrackList;
     property LastBatchError: string read BatchError;
   end;
@@ -230,7 +236,24 @@ implementation
 {$R *.lfm}
 
 uses
-  Math, FileUtil, LazFileUtils, LazUTF8, ReportFrm, TrackReport;
+  Math, FileUtil, LazFileUtils, LazUTF8, BGRAPlotTypes, ReportFrm, TrackReport;
+
+// Metrics
+
+function TAudioFrm.Pt(APoints: Single): Integer;
+var
+  PPI: Integer;
+begin
+  PPI := PixelsPerInch;
+  if PPI <= 0 then PPI := Screen.PixelsPerInch;
+  if PPI <= 0 then PPI := 96;
+  Result := Round(APoints * PPI / 72);
+end;
+
+function TAudioFrm.DashboardGap: Integer;
+begin
+  Result := Pt(4.5);
+end;
 
 // Workers
 
@@ -304,6 +327,12 @@ begin
   Plots[smLoudness] := LoudnessPlot;
   Plots[smFreqSpectrum] := SpectrumPlot;
   Plots[smSpectrogram] := SpectrogramPlot;
+  WavePlot.OnResize := @PlotResize;
+  WaveRightPlot.OnResize := @PlotResize;
+  RangePlot.OnResize := @PlotResize;
+  LoudnessPlot.OnResize := @PlotResize;
+  SpectrumPlot.OnResize := @PlotResize;
+  SpectrogramPlot.OnResize := @PlotResize;
   IsNeededUpdateScreens := True;
   LastMode := [];
   // ---
@@ -365,18 +394,28 @@ begin
 end;
 
 procedure TAudioFrm.LayoutDashboard;
+const
+  { Logical metrics in points (1/72 inch): independent of the screen DPI. }
+  MarginPt = 6;          // window edges
+  GapPt = 4.5;           // between blocks and controls
+  ButtonWidthPt = 64;
+  RowPt = 20;            // toolbar buttons
+  TitleRowPt = 16;       // track name and format
+  CardPt = 46;           // KPI cards
+  CardPadPt = 6;
+  TableRowPt = 13;       // channel table header and rows
+  TabPt = 18;
+  StatusPt = 13;
+  SmallFontPt = 8;
+  TitleFontPt = 11;
+  ValueFontPt = 21;
 var
   Cards: array[0..3] of TPanel;
   Units, Titles, Values: array[0..3] of TLabel;
   Actions: array[0..4] of TSpeedButton;
   Tabs: array[0..5] of TSpeedButton;
   Headers, LeftValues, RightValues: array[0..6] of TLabel;
-  I, Margin, Gap, CardWidth, Available, ColWidth, X: Integer;
-
-  function S(N: Integer): Integer;
-  begin
-    Result := Scale96ToForm(N);
-  end;
+  I, Margin, Gap, CardWidth, Available, ColWidth, X, Y, Row, StatusTop: Integer;
 
   procedure Place(C: TControl; AX, AY, AW, AH: Integer);
   begin
@@ -388,20 +427,29 @@ begin
   LayingOutMetrics := True;
   DisableAlign;
   try
-    Margin := S(16);
-    Gap := S(12);
+    Margin := Pt(MarginPt);
+    Gap := Pt(GapPt);
     Available := ClientWidth - 2 * Margin;
     Actions[0] := OpenFileBtn;
     Actions[1] := OpenFolderBtn;
     Actions[2] := PlayBtn;
     Actions[3] := StopBtn;
     Actions[4] := ReportBtn;
+    { Toolbar }
+    Y := Pt(4);
+    Row := Pt(RowPt);
     for I := 0 to High(Actions) do
-      Place(Actions[I], Margin + I * S(104), S(8), S(92), S(36));
-    Place(AnalysisStateLabel, ClientWidth - Margin - S(220), S(8), S(220), S(36));
-    Place(ProgressPanel, AnalysisStateLabel.Left - S(32), S(14), S(24), S(24));
-    Place(TrackFileName, Margin, S(52), Available div 2, S(30));
-    Place(FormatLabel, ClientWidth div 2, S(52), Available div 2, S(30));
+      Place(Actions[I], Margin + I * (Pt(ButtonWidthPt) + Gap), Y,
+        Pt(ButtonWidthPt), Row);
+    Place(AnalysisStateLabel, ClientWidth - Margin - Pt(165), Y, Pt(165), Row);
+    Place(ProgressPanel, AnalysisStateLabel.Left - Pt(20), Y + (Row - Pt(14)) div 2,
+      Pt(14), Pt(14));
+    { Track name and format }
+    Inc(Y, Row + Pt(2));
+    TrackFileName.Font.Size := TitleFontPt;
+    Place(TrackFileName, Margin, Y, Available div 2, Pt(TitleRowPt));
+    Place(FormatLabel, ClientWidth div 2, Y, Available div 2, Pt(TitleRowPt));
+    Inc(Y, Pt(TitleRowPt) + Pt(2));
 
     Cards[0] := DRPanel;
     Cards[1] := LUFSPanel;
@@ -422,14 +470,21 @@ begin
     CardWidth := (Available - 3 * Gap) div 4;
     for I := 0 to High(Cards) do
     begin
-      Place(Cards[I], Margin + I * (CardWidth + Gap), S(90), CardWidth, S(88));
-      Titles[I].Font.Height := -S(12);
-      Values[I].Font.Height := -S(40);
+      Place(Cards[I], Margin + I * (CardWidth + Gap), Y, CardWidth, Pt(CardPt));
+      Titles[I].Font.Size := SmallFontPt;
+      Titles[I].SetBounds(Pt(CardPadPt), Pt(4), Titles[I].Width, Titles[I].Height);
+      Values[I].Font.Size := ValueFontPt;
+      Values[I].SetBounds(Pt(CardPadPt), Pt(14), Values[I].Width, Values[I].Height);
       Units[I].AutoSize := False;
       Units[I].Alignment := taRightJustify;
-      Place(Units[I], CardWidth - S(56), S(58), S(44), S(18));
+      Units[I].Layout := tlBottom;
+      Place(Units[I], CardWidth - Pt(CardPadPt) - Pt(36),
+        Pt(CardPt) - Pt(CardPadPt) - Pt(14), Pt(36), Pt(14));
     end;
-    Place(TPMPanel, Margin, S(192), Available, S(68));
+    Inc(Y, Pt(CardPt) + Gap);
+    { Channel table }
+    Row := Pt(TableRowPt);
+    Place(TPMPanel, Margin, Y, Available, 3 * Row + Pt(2));
     Headers[0] := ChannelHeader;
     Headers[1] := PLLabel;
     Headers[2] := TruePeakLabel;
@@ -455,18 +510,20 @@ begin
     for I := 0 to High(Headers) do
     begin
       Headers[I].AutoSize := False;
-      Headers[I].Font.Height := -S(12);
+      Headers[I].Font.Size := SmallFontPt;
       Headers[I].Layout := tlCenter;
       LeftValues[I].AutoSize := False;
       LeftValues[I].Layout := tlCenter;
       RightValues[I].AutoSize := False;
       RightValues[I].Layout := tlCenter;
       X := I * ColWidth;
-      Place(Headers[I], X, 0, ColWidth, S(20));
-      Place(LeftValues[I], X, S(22), ColWidth, S(18));
-      Place(RightValues[I], X, S(42), ColWidth, S(18));
+      Place(Headers[I], X, 0, ColWidth, Row);
+      Place(LeftValues[I], X, Row + Pt(1), ColWidth, Row);
+      Place(RightValues[I], X, 2 * Row + Pt(2), ColWidth, Row);
     end;
-    Place(TabsPanel, Margin, S(272), Available, S(32));
+    Inc(Y, TPMPanel.Height + Gap);
+    { View tabs }
+    Place(TabsPanel, Margin, Y, Available, Pt(TabPt));
     Tabs[0] := AllTab;
     Tabs[1] := WaveTab;
     Tabs[2] := RangeTab;
@@ -475,10 +532,15 @@ begin
     Tabs[5] := SpectrogramTab;
     for I := 0 to High(Tabs) do
       Place(Tabs[I], I * (Available div 6), 0,
-        Available div 6 - S(8), S(32));
-    Place(ScreenPanel, Margin, S(318), Available, ClientHeight - S(356));
-    Place(StatusLabel, Margin, ClientHeight - S(28), Available - S(220), S(22));
-    Place(ElapsedLabel, ClientWidth - Margin - S(210), ClientHeight - S(28), S(210), S(22));
+        Available div 6 - Gap, Pt(TabPt));
+    Inc(Y, Pt(TabPt) + Gap);
+    { Charts fill the rest, above the status row. }
+    StatusTop := ClientHeight - Pt(3) - Pt(StatusPt);
+    StatusLabel.Layout := tlCenter;
+    ElapsedLabel.Layout := tlCenter;
+    Place(ScreenPanel, Margin, Y, Available, StatusTop - Pt(2) - Y);
+    Place(StatusLabel, Margin, StatusTop, Available - Pt(160), Pt(StatusPt));
+    Place(ElapsedLabel, ClientWidth - Margin - Pt(158), StatusTop, Pt(158), Pt(StatusPt));
     FitTrackTitle;
   finally
     EnableAlign;
@@ -1073,17 +1135,17 @@ begin
       if Plots[Kind].Visible then
       begin
         Bounds := DashboardChartBounds(LastMode, ScreenPanel.ClientWidth,
-          ScreenPanel.ClientHeight, Kind);
+          ScreenPanel.ClientHeight, Kind, DashboardGap);
         Plots[Kind].SetBounds(Bounds.Left, Bounds.Top,
           Max(1, Bounds.Width), Max(1, Bounds.Height));
       end;
     end;
   Count := Max(1, PlotData.ChannelCount);
   Bounds := DashboardChartBounds(LastMode, ScreenPanel.ClientWidth,
-    ScreenPanel.ClientHeight, smWaveForm);
+    ScreenPanel.ClientHeight, smWaveForm, DashboardGap);
   WavePanel.Visible := smWaveForm in LastMode;
   WavePanel.SetBounds(Bounds.Left, Bounds.Top, Max(1, Bounds.Width), Max(1, Bounds.Height));
-  Gap := Scale96ToForm(12);
+  Gap := DashboardGap;
   { Channel cards share the panel height (no scrolling), separated by Gap. }
   ChannelHeight := Max(1, (WavePanel.ClientHeight - (Count - 1) * Gap) div Count);
   for I := 0 to High(WavePlots) do
@@ -1093,6 +1155,23 @@ begin
       WavePlots[I].SetBounds(0, I * (ChannelHeight + Gap),
         Max(1, WavePanel.ClientWidth), ChannelHeight);
   end;
+end;
+
+{ Fewer ticks on small plots, so that their labels never overlap. }
+procedure TAudioFrm.PlotResize(Sender: TObject);
+var
+  Plot: TBGRAPlotter;
+  Area: TBGRAPlotPixelRect;
+  TextHeight: Integer;
+begin
+  Plot := Sender as TBGRAPlotter;
+  if (Plot.Width <= 1) or (Plot.Height <= 1) then Exit;
+  Area := Plot.GetTransform.PixelRect;
+  TextHeight := Pt(PlotFontSize * 1.25);
+  Plot.PrimaryAxes.Y.Ticks.Count :=
+    EnsureRange(Trunc((Area.Bottom - Area.Top) / (1.5 * TextHeight)), 2, 6);
+  Plot.PrimaryAxes.X.Ticks.Count :=
+    EnsureRange(Trunc((Area.Right - Area.Left) / (5 * TextHeight)), 2, 6);
 end;
 
 procedure TAudioFrm.RefreshPlots;
@@ -1114,6 +1193,7 @@ begin
     WavePlots[I].Parent := WavePanel;
     WavePlots[I].PopupMenu := Popup;
     WavePlots[I].OnDrawPlot := @DrawPlot;
+    WavePlots[I].OnResize := @PlotResize;
     Inc(I);
   end;
   for I := 0 to High(WavePlots) do

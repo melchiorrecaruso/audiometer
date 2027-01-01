@@ -122,8 +122,10 @@ const
   clrSkyBlu : TBGRAPixel = (blue: $CF; green: $9F; red: $72; alpha: 255);
   {$ENDIF}
 
+{ Cell of AMode in the dashboard grid. AGap is in device pixels: the caller
+  converts it from its logical (DPI-independent) size. }
 function DashboardChartBounds(AModes: TScreenDrawerModes;
-  AWidth, AHeight: Integer; AMode: TScreenDrawerMode): TRect;
+  AWidth, AHeight: Integer; AMode: TScreenDrawerMode; AGap: Integer = 12): TRect;
 
 var
   ScreenDrawer: TScreenDrawer = nil;
@@ -405,7 +407,7 @@ end;
 
 // Layout shared by the real renderers and geometry regression tests.
 function DashboardChartBounds(AModes: TScreenDrawerModes;
-  AWidth, AHeight: Integer; AMode: TScreenDrawerMode): TRect;
+  AWidth, AHeight: Integer; AMode: TScreenDrawerMode; AGap: Integer): TRect;
 const
   Order: array[0..3] of TScreenDrawerMode =
     (smDynamicRange, smLoudness, smFreqSpectrum, smSpectrogram);
@@ -419,7 +421,7 @@ begin
   for Kind := Low(TScreenDrawerMode) to High(TScreenDrawerMode) do
     if Kind in AModes then Inc(Count);
   if Count = 1 then Exit(Rect(0, 0, AWidth, AHeight));
-  Gap := Min(12, Min(AWidth div 10, AHeight div 10));
+  Gap := Max(0, Min(AGap, Min(AWidth div 10, AHeight div 10)));
   Top := 0;
   if smWaveForm in AModes then
   begin

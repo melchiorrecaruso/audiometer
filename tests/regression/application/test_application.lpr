@@ -177,8 +177,8 @@ begin
     Require((Plot.Viewport.YMin = -1) and (Plot.Viewport.YMax = 1),
       'each channel has a normalized amplitude axis');
     if I > 0 then
-      Require(Plot.Top - PreviousBottom = AudioFrm.Scale96ToForm(12),
-        '12-pixel logical gap between channel plotters');
+      Require(Plot.Top - PreviousBottom = AudioFrm.DashboardGap,
+        'DPI-scaled dashboard gap between channel plotters');
     PreviousBottom := Plot.Top + Plot.Height;
     Require(Pos(ChannelName(I, Expected), Plot.Title.Text) > 0, 'channel title');
     Image := Plot.RenderToBitmap(640, 200);
