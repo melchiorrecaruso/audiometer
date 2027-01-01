@@ -6,9 +6,9 @@ unit BGRACustomPlotter;
 
 interface
 
-uses Classes, Types, BGRABitmap, BGRABitmapTypes, BGRAPlotTypes, BGRAPlotCanvas,
-  BGRACustomPlot, BGRAPlotAxis, BGRAPlotGrid, BGRAPlotShapes, BGRAPlotView, Graphics,
-  BCColors, BCTypes;
+uses Classes, Graphics, Types, BGRABitmap, BGRABitmapTypes, BGRAPlotTypes,
+  BGRAPlotCanvas, BGRACustomPlot, BGRAPlotAxis, BGRAPlotGrid, BGRAPlotShapes,
+  BGRAPlotView, BCColors, BCTypes;
 
 const
   { Default length of the tick marks, in pixels at 96 DPI. }
@@ -258,7 +258,7 @@ type
 
   { One X/Y pair in the inspector. The plotter owns the axes. }
   generic TBGRAPlotAxisPair<TX: TBGRAPlotVisualAxis;
-  TY: TBGRAPlotVisualAxis> = class(TBGRAPlotAxesStyle)
+    TY: TBGRAPlotVisualAxis> = class(TBGRAPlotAxesStyle)
   private
     FX: TX;
     FY: TY;
@@ -273,8 +273,7 @@ type
   end;
 
   TBGRAPlotPrimaryAxes = specialize TBGRAPlotAxisPair<TBGRAPlotXAxis, TBGRAPlotYAxis>;
-  TBGRAPlotSecondaryAxes = specialize TBGRAPlotAxisPair<TBGRAPlotX2Axis,
-    TBGRAPlotY2Axis>;
+  TBGRAPlotSecondaryAxes = specialize TBGRAPlotAxisPair<TBGRAPlotX2Axis, TBGRAPlotY2Axis>;
 
   TCustomBGRAPlotter = class(TCustomBGRAPlot)
   private
@@ -287,10 +286,12 @@ type
     FTitle: TBGRAPlotTitle;
     FLegend: TBGRAPlotLegend;
     FPlotColor: TBCColor;
+    FPlotMargin: longint;
     FMeasure: TBGRABitmap;
     procedure SetPrimaryAxes(V: TBGRAPlotPrimaryAxes);
     procedure SetSecondaryAxes(V: TBGRAPlotSecondaryAxes);
     procedure SetPlotColor(V: TBCColor);
+    procedure SetPlotMargin(M: longint);
     function AxisStyle(Axis: TBGRAPlotVisualAxis): TBGRAPlotAxesStyle;
     { Space perpendicular to the axis, including the caption margin. }
     function CaptionExtent(Axis: TBGRAPlotVisualAxis; AScale: double): integer;
@@ -299,6 +300,7 @@ type
     function LinePixels(Axis: TBGRAPlotVisualAxis; AScale: double): integer;
     { Height of the title row (0 when empty). }
     function TitleRowHeight(AScale: double): integer;
+    function TitleClearsAxes(TextWidth, AWidth, BorderPx, PlotLeft, PlotRight: double): boolean;
     procedure SetTitle(V: TBGRAPlotTitle);
     procedure SetLegend(V: TBGRAPlotLegend);
   protected
@@ -345,12 +347,12 @@ type
     procedure AutoScale;
   published
     property PrimaryAxes: TBGRAPlotPrimaryAxes read FPrimaryAxes write SetPrimaryAxes;
-    property SecondaryAxes: TBGRAPlotSecondaryAxes
-      read FSecondaryAxes write SetSecondaryAxes;
+    property SecondaryAxes: TBGRAPlotSecondaryAxes read FSecondaryAxes write SetSecondaryAxes;
     property Title: TBGRAPlotTitle read FTitle write SetTitle;
     property Legend: TBGRAPlotLegend read FLegend write SetLegend;
     { Plot area background with alpha; clDefault or alpha 0: not filled. }
     property PlotColor: TBCColor read FPlotColor write SetPlotColor;
+    property PlotMargin: longint read FPlotMargin write SetPlotMargin;
   end;
 
 
@@ -358,18 +360,13 @@ implementation
 
 uses Math, BGRAPlotTransform;
 
-const
-  { Spacing between texts, and between tick labels and tick marks, in
-    pixels at 96 DPI. The outer margin is the BorderSize property. }
-  PlotMargin = 4;
-
 function PlotHAlign(A: TBCAlignment): TAlignment;
 begin
   case A of
     bcaLeftTop, bcaLeftCenter, bcaLeftBottom: Result := taLeftJustify;
     bcaRightTop, bcaRightCenter, bcaRightBottom: Result := taRightJustify;
-    else
-      Result := taCenter;
+  else
+    Result := taCenter;
   end;
 end;
 
@@ -401,7 +398,6 @@ function KeepInside(Pos, W, Lo, Hi: single): single;
 begin
   Result := Max(Lo + W / 2, Min(Hi - W / 2, Pos));
 end;
-
 
 { TBGRAPlotVisualAxisTitle }
 
@@ -987,6 +983,7 @@ begin
   FLegend.OnChange := @PlotChanged;
   FPlotColor := TBCColor.Create(clDefault);
   FPlotColor.OnChange := @PlotChanged;
+  FPlotMargin := 2;
   FAxisX := TBGRAPlotXAxis.Create(Viewport, vaX);
   FAxisY := TBGRAPlotYAxis.Create(Viewport, vaY);
   FAxisX2 := TBGRAPlotX2Axis.Create(Viewport, vaX2);
@@ -1141,6 +1138,11 @@ end;
 procedure TCustomBGRAPlotter.SetPlotColor(V: TBCColor);
 begin
   FPlotColor.Assign(V);
+end;
+
+procedure TCustomBGRAPlotter.SetPlotMargin(M: longint);
+begin
+  FPlotMargin := M;
 end;
 
 procedure TCustomBGRAPlotter.PrepareText(B: TBGRABitmap; AFont: TFont; AScale: double);
@@ -1369,7 +1371,7 @@ var
   Items: array of TBGRAPlotShape;
   S: TBGRAPlotShape;
   F: TFont;
-  Sc, Pad, Gap, Sym, Row, RowGap, Margin, W, H, X0, Y0, CY: single;
+  Sc, Sym, Row, Margin, W, H, X0, Y0, CY: single;
   R: TBGRAPlotPixelRect;
   TextColor, Bg, Fg: TBGRAPixel;
   I, N: integer;
@@ -1401,16 +1403,13 @@ begin
     ACanvas.Font.Layout := tlCenter;
     TextColor := ColorToBGRA(ColorToRGB(F.Color));
     ACanvas.Font.Color := TextColor;
-    Pad := 6 * Sc;
-    Gap := 6 * Sc;
     Sym := 24 * Sc;
-    RowGap := 2 * Sc;
-    Margin := 8 * Sc;
+    Margin := Round(PlotMargin * Sc);
     Row := ACanvas.TextExtent('Mg').cy;
     W := 0;
     for S in Items do W := Max(W, ACanvas.TextExtent(S.LegendText).cx);
-    W := Pad + Sym + Gap + W + Pad;
-    H := 2 * Pad + N * Row + (N - 1) * RowGap;
+    W := Margin + Sym + Margin + W + Margin;
+    H := 2 * Margin + N * Row + (N - 1) * Margin;
     case PlotHAlign(FLegend.Position) of
       taLeftJustify: X0 := R.Left + Margin;
       taRightJustify: X0 := R.Right - Margin - W;
@@ -1437,7 +1436,7 @@ begin
     for I := 0 to N - 1 do
     begin
       S := Items[I];
-      CY := Y0 + Pad + I * (Row + RowGap) + Row / 2;
+      CY := Y0 + Margin + I * (Row + Margin) + Row / 2;
       { Symbol in the style of the shape. }
       ACanvas.Pen.Color := S.Stroke.Color.ToBGRA;
       ACanvas.Pen.Width := Min(S.Stroke.Width * Sc, Row / 2);
@@ -1452,21 +1451,21 @@ begin
       ACanvas.Marker := S.Marker.Shape;
       ACanvas.MarkerSize := Min(S.Marker.Size * Sc, Row);
       if S.Kind = shPoint then
-        ACanvas.PixelMarker(X0 + Pad + Sym / 2, CY)
+        ACanvas.PixelMarker(X0 + Margin + Sym / 2, CY)
       else if S.Kind in LineKinds then
       begin
-        ACanvas.PixelLine(PointF(X0 + Pad, CY), PointF(X0 + Pad + Sym, CY));
-        if S.Marker.OnVertices then ACanvas.PixelMarker(X0 + Pad + Sym / 2, CY);
+        ACanvas.PixelLine(PointF(X0 + Margin, CY), PointF(X0 + Margin + Sym, CY));
+        if S.Marker.OnVertices then ACanvas.PixelMarker(X0 + Margin + Sym / 2, CY);
       end
       else if S.Kind <> shText then
       begin
         if not S.Fill.Visible then ACanvas.Brush.Visible := False;
-        ACanvas.PixelRectangle(RectF(X0 + Pad + 2 * Sc, CY - Row *
-          0.35, X0 + Pad + Sym - 2 * Sc, CY + Row * 0.35));
-        if S.Marker.OnVertices then ACanvas.PixelMarker(X0 + Pad + Sym / 2, CY);
+        ACanvas.PixelRectangle(RectF(X0 + Margin + 2 * Sc, CY - Row *
+          0.35, X0 + Margin + Sym - 2 * Sc, CY + Row * 0.35));
+        if S.Marker.OnVertices then ACanvas.PixelMarker(X0 + Margin + Sym / 2, CY);
       end;
       ACanvas.Brush.Visible := False;
-      ACanvas.PixelText(X0 + Pad + Sym + Gap, CY, S.LegendText);
+      ACanvas.PixelText(X0 + Margin + Sym + Margin, CY, S.LegendText);
     end;
   finally
     ACanvas.RestoreState;
@@ -1483,7 +1482,22 @@ begin
   Result := 0;
   if FTitle.Text = '' then Exit;
   PrepareText(FMeasure, FTitle.Font, AScale);
-  Result := FMeasure.TextSize('Mg').cy;
+  Result := FMeasure.TextSize(FTitle.Text).cy;
+end;
+
+function TCustomBGRAPlotter.TitleClearsAxes(TextWidth, AWidth, BorderPx,
+  PlotLeft, PlotRight: double): boolean;
+var
+  X: double;
+begin
+  case FTitle.Alignment of
+    taLeftJustify: X := BorderPx;
+    taRightJustify: X := AWidth - BorderPx - TextWidth;
+    else X := (PlotLeft + PlotRight - TextWidth) / 2;
+  end;
+  Result := not FAxisX2.Visible and
+    (not FAxisY.Visible or (X >= PlotLeft)) and
+    (not FAxisY2.Visible or (X + TextWidth <= PlotRight));
 end;
 
 function TCustomBGRAPlotter.CalculatePlotRect(AWidth, AHeight: integer;
@@ -1568,11 +1582,17 @@ begin
     X2Top := LinePixels(FAxisX2, AScale) + TickPixels(FAxisX2, AScale) + M + HX;
     Inc(X2Top, CaptionExtent(FAxisX2, AScale));
   end;
-  { Title row, then the X2 axis or the top tick label. }
-  T := E;
+  T := Max(OY, X2Top);
   Row := TitleRowHeight(AScale);
-  if Row > 0 then Inc(T, Row + M);
-  Inc(T, Max(OY, X2Top));
+  if Row > 0 then
+  begin
+    { Side labels can share the title row unless their columns overlap it. }
+    if TitleClearsAxes(FMeasure.TextSize(FTitle.Text).cx, AWidth, E, L, AWidth - R) then
+      T := Max(T, Row + M)
+    else
+      Inc(T, Row + M);
+  end;
+  Inc(T, E);
   if L + R >= AWidth then
   begin
     L := Min(L, AWidth div 2);
@@ -1954,7 +1974,6 @@ begin
   inherited DrawDecorations(B);
   M := Round(PlotMargin * RenderScale);
   E := Round(Border.Size * RenderScale);
-  RowBottom := E + TitleRowHeight(RenderScale);
   Transforms := TransformsFor(B.Width, B.Height, RenderScale);
   R := Transforms[xaPrimary, yaPrimary].PixelRect;
   { The axis lines are the outline of the plot area: just outside its
@@ -1982,7 +2001,11 @@ begin
     begin
       PrepareText(B, FTitle.Font, RenderScale);
       C := ColorToBGRA(FTitle.Font.Color);
-      H := B.TextSize('Mg').cy;
+      H := B.TextSize(FTitle.Text).cy;
+      if TitleClearsAxes(B.TextSize(FTitle.Text).cx, B.Width, E, R.Left, R.Right) then
+        RowBottom := Round(R.Top) - M
+      else
+        RowBottom := E + H;
       case FTitle.Alignment of
         taLeftJustify: B.TextOut(E, RowBottom - H, FTitle.Text, C, taLeftJustify);
         taRightJustify: B.TextOut(B.Width - E, RowBottom - H,

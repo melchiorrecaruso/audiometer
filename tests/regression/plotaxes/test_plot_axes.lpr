@@ -258,12 +258,39 @@ begin
   end;
 end;
 
+{ A short centered title and the upper Y tick labels occupy different
+  columns. Showing the Y axes must not push the plot below the title. }
+procedure CheckTitleSpacing;
+var
+  Plot: TTestPlot;
+  DPI, Top: integer;
+begin
+  Plot := TTestPlot.Create(nil);
+  try
+    Plot.Title.Text := 'Title';
+    Plot.SecondaryAxes.X.Visible := False;
+    for DPI in [96, 192] do
+    begin
+      Plot.PrimaryAxes.Y.Visible := False;
+      Plot.SecondaryAxes.Y.Visible := False;
+      Top := Plot.RasterRect(640, 480, DPI).Top;
+      Plot.PrimaryAxes.Y.Visible := True;
+      Plot.SecondaryAxes.Y.Visible := True;
+      if Plot.RasterRect(640, 480, DPI).Top <> Top then
+        raise Exception.Create('Unexpected gap between title and plot');
+    end;
+  finally
+    Plot.Free;
+  end;
+end;
+
 procedure Run;
 var
   Plot: TTestPlot;
   DPI: integer;
 begin
   CheckNavigationDefault;
+  CheckTitleSpacing;
   CheckCanvasRectangles;
   CheckClippedPolygon;
   CheckCircleMarkerStyle;

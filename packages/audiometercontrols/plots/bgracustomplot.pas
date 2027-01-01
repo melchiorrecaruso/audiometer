@@ -7,9 +7,8 @@ unit BGRACustomPlot;
 interface
 
 uses Classes, SysUtils, Types, Controls, Graphics, LMessages, LCLType,
-  BCBaseCtrls, BGRABitmap,
-  BGRABitmapTypes, BGRAPlotTypes, BGRAPlotTransform, BGRAPlotView,
-  BGRAPlotCanvas, BGRAPlotShapes, BCColors;
+  BCBaseCtrls, BGRABitmap, BGRABitmapTypes, BGRAPlotTypes, BGRAPlotTransform,
+  BGRAPlotView, BGRAPlotCanvas, BGRAPlotShapes, BCColors;
 
 type
   { Font of a part of the plot with the LCL ParentFont behavior: while
@@ -344,10 +343,8 @@ type
       read FOnWorldMouseMove write FOnWorldMouseMove;
   end;
 
-{ AColor resolved to a pixel; clDefault becomes ADefault, keeping the alpha
-  of both. }
-function PlotResolveColor(AColor: TBCCustomColor;
-  const ADefault: TBGRAPixel): TBGRAPixel;
+{ AColor resolved to a pixel; clDefault becomes ADefault, keeping the alpha of both. }
+function PlotResolveColor(AColor: TBCCustomColor; const ADefault: TBGRAPixel): TBGRAPixel;
 
 implementation
 
