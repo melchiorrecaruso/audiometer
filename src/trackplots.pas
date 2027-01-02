@@ -161,7 +161,8 @@ begin
     Plot.PrimaryAxes.Y.Title.Orientation := pcoVertical;
     Plot.PrimaryAxes.Y.Title.Alignment := tlTop;
     Plot.Font.Color := Theme.TextSecondary;
-    Plot.PrimaryAxes.Grid.Color.Value := Theme.Border;
+    Plot.PrimaryAxes.X.Grid.Color.Value := Theme.Border;
+    Plot.PrimaryAxes.Y.Grid.Color.Value := Theme.Border;
     Plot.Legend.Visible := False;
     case Mode of
       smWaveForm:
