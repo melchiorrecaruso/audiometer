@@ -8,7 +8,7 @@ uses
   CMem, {$ifdef unix}cthreads,{$endif}
   Interfaces, InterfaceBase, Forms, Controls, Classes, SysUtils, Math, IniFiles,
   Graphics, BGRABitmap, BCPlotter, BCPlotStyles, BCPlotTypes,
-  Common, AudioTrack, Decoder, MainFrm, ReportFrm, UITheme;
+  Common, AudioTrack, Decoder, MainFrm, ReportFrm, TrackPlots, UITheme;
 
 procedure Require(B: Boolean; const Msg: string);
 begin
@@ -136,7 +136,7 @@ end;
 
 procedure CheckPlotStyle(Plot: TBCPlotter);
 begin
-  Require(Plot.Border.Radius = 10, 'rounded plot corners: ' + Plot.Name);
+  Require(Plot.Border.Radius = PlotBorderRadius, 'rounded plot corners: ' + Plot.Name);
   Require((Plot.PrimaryAxes.X.Title.Orientation = pcoHorizontal) and
     (Plot.PrimaryAxes.X.Title.Alignment = taRightJustify),
     'X units at bottom right: ' + Plot.Name);
@@ -226,8 +226,9 @@ begin
       Image.Free;
     end;
     XMax := Plot.Viewport.XMax;
+    // Zoom in: zooming out stops at the home view.
     Plot.ZoomAt(PlotPoint((Plot.Viewport.XMin + XMax) / 2,
-      (Plot.Viewport.YMin + Plot.Viewport.YMax) / 2), 0.5);
+      (Plot.Viewport.YMin + Plot.Viewport.YMax) / 2), 2);
     Require(Plot.Viewport.XMax <> XMax, 'native zoom: ' + Plot.Name);
     Plot.ResetView;
     Require(Abs(Plot.Viewport.XMax - XMax) < 1E-8, 'reset home: ' + Plot.Name);
@@ -300,6 +301,7 @@ begin
   end;
 end;
 
+procedure RunTest;
 var
   Deadline: QWord;
   Folder, Loud, Quiet, FFmpeg, FFprobe, Missing, ConfigName: string;
@@ -327,6 +329,8 @@ begin
   Application.Scaled := True;
   Application.Title := 'AudioMeter';
   Application.Initialize;
+  // Never touch the user's settings, however the test is started.
+  ConfigFolder := Folder;
   ConfigName := Common.GetAppConfigFile('config.ini');
   Settings := TIniFile.Create(ConfigName);
   try
@@ -403,4 +407,21 @@ begin
   end;
   Writeln('Application forms shown, two WAVs analyzed, themes verified, resized and closed on ',
     WidgetSet.ClassName);
+end;
+
+begin
+  // The LCL reports an unhandled exception in a modal dialog, which would block
+  // an unattended run: print it and stop.
+  Application.CaptureExceptions := False;
+  try
+    RunTest;
+  except
+    on E: Exception do
+    begin
+      Writeln(StdErr, 'FAIL: ', E.ClassName, ': ', E.Message);
+      DumpExceptionBackTrace(StdErr);
+      Flush(StdErr);
+      Halt(1);
+    end;
+  end;
 end.

@@ -59,6 +59,11 @@ procedure QuickSort(var AValues: TDoubleVector; Low, High: longint);
 function ChannelName(AChannelIndex, AChannelCount: longint): string;
 function ChannelLayoutName(Channels: longint; ChannelMask: longword): string;
 
+var
+  { Folder of the settings files; empty for the program or user folder.
+    The tests set it to leave the user's settings alone. }
+  ConfigFolder: string = '';
+
 function GetAppConfigFile(const FileName: string): string;
 
 implementation
@@ -68,6 +73,8 @@ uses
 
 function GetAppConfigFile(const FileName: string): string;
 begin
+  if ConfigFolder <> '' then
+    Exit(IncludeTrailingPathDelimiter(ConfigFolder) + FileName);
   Result := ExtractFilePath(ParamStr(0)) + FileName;
   if not FileExists(Result) then
   begin
