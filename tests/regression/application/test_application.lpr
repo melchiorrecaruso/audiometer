@@ -7,7 +7,7 @@ program Test_application;
 uses
   CMem, {$ifdef unix}cthreads,{$endif}
   Interfaces, InterfaceBase, Forms, Controls, Classes, SysUtils, Math, IniFiles,
-  Graphics, BGRABitmap, BCPlotter, BCCustomPlotter, BCPlotTypes,
+  Graphics, BGRABitmap, BCPlotter, BCPlotStyles, BCPlotTypes,
   Common, AudioTrack, Decoder, MainFrm, ReportFrm, UITheme;
 
 procedure Require(B: Boolean; const Msg: string);

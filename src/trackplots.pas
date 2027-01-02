@@ -41,7 +41,7 @@ type
 
 implementation
 
-uses Classes, Graphics, Math, BGRABitmapTypes, BCColors, BCCustomPlotter, UITheme;
+uses Classes, Graphics, Math, BGRABitmapTypes, BCColors, BCPlotStyles, UITheme;
 
 constructor TTrackPlots.Create;
 begin
